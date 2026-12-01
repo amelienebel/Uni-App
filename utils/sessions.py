@@ -589,12 +589,7 @@ def _mark_todos(cfg: dict, module_id: str, session: dict, data: dict | None = No
     else:
         windows = planner.training_windows(cfg, module, get_schedule(cfg), lecture_breaks(cfg))
         now = today()
-        data = data if data is not None else load_module(module_id)
-        by_date = {x["date"]: x for x in lectures(cfg, module_id)}
-        for w in windows:  # ein Training erledigt alle bis heute offenen Trainings-To-dos des Moduls –
-            lec = by_date.get(w.get("lecture_date"))  # aber erst nach Check 2 der Vorlesung (Reihenfolge)
-            if lec and check2_pending(data, module_id, lec, state):
-                continue
+        for w in windows:  # ein Training erledigt alle bis heute offenen Trainings-To-dos des Moduls
             if w["start"] <= now and not state.get(w["key"]):
                 state[w["key"]] = True
     save_todos()

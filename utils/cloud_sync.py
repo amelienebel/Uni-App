@@ -87,6 +87,27 @@ class GitHubStore:
             raise CloudSyncError(f"Dateiliste konnte nicht geladen werden ({resp.status_code}).")
         return {item["path"]: item["sha"] for item in resp.json().get("tree", []) if item.get("type") == "blob"}
 
+    def history(self, path: str, pages: int = 3) -> list[dict]:
+        """Frühere Versionen einer Datei (neueste zuerst): [{"ref", "date"}]."""
+        out = []
+        for page in range(1, pages + 1):
+            resp = self._request("GET", f"/repos/{self.repo}/commits",
+                                 params={"path": path, "sha": self.branch, "per_page": 100, "page": page})
+            if not resp.ok:
+                raise CloudSyncError(f"Verlauf konnte nicht geladen werden ({resp.status_code}).")
+            items = resp.json()
+            out += [{"ref": c["sha"], "date": c["commit"]["committer"]["date"]} for c in items]
+            if len(items) < 100:
+                break
+        return out
+
+    def version(self, path: str, ref: str) -> bytes:
+        resp = self._request("GET", f"/repos/{self.repo}/contents/{quote(path)}", params={"ref": ref})
+        if not resp.ok:
+            raise CloudSyncError(f"Version konnte nicht geladen werden ({resp.status_code}).")
+        body = resp.json()
+        return base64.b64decode(body["content"]) if body.get("content") else self.download(body["sha"])
+
     def download(self, sha: str) -> bytes:
         resp = self._request("GET", f"/repos/{self.repo}/git/blobs/{sha}")
         if not resp.ok:
@@ -310,6 +331,17 @@ def fetch_all() -> None:
             _sync.fetch_all()
         except CloudSyncError:
             pass
+
+
+def file_history(rel: str) -> list[dict]:
+    """Frühere Versionen einer Datei im Cloud-Speicher (leer, wenn nicht verbunden)."""
+    return _sync.store.history(rel) if _sync is not None else []
+
+
+def file_version(rel: str, ref: str) -> bytes:
+    if _sync is None:
+        raise CloudSyncError("Cloud-Speicher nicht verbunden.")
+    return _sync.store.version(rel, ref)
 
 
 def notify_changed(path: Path) -> None:

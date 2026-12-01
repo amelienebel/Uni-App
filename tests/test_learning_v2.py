@@ -938,3 +938,28 @@ def test_training_waits_for_check2(monkeypatch):
     assert sessions.check2_pending(data, "m", lec, {})
     assert not sessions.check2_pending(data, "m", lec, {sessions.planner.lecture_key("m", lec["date"], "check2"): True})
     assert not sessions.check2_pending({"legacy_lectures": ["L1"]}, "m", lec, {})
+
+
+def test_todos_reload_and_merge_history():
+    """Anderer Tab/anderes Gerät hat gespeichert → neu lesen; frühere Version nur ergänzen, nie entfernen."""
+    import json
+    import os
+    import time
+
+    from utils import storage
+
+    state = storage.load_todos()
+    state["a"] = True
+    storage.save_todos()
+    time.sleep(0.01)
+    disk = json.loads(storage.TODOS_PATH.read_text())
+    disk["b"] = True  # andere Sitzung
+    storage.TODOS_PATH.write_text(json.dumps(disk))
+    os.utime(storage.TODOS_PATH)
+    assert storage.load_todos().get("b") and storage.load_todos().get("a")
+    old = {"c": True, "d": False, "a": True, "_parked": {"e": "2026-11-30"}, "_prio": {"c": 1}}
+    assert storage.todo_merge_preview(old) == {"done": 1, "parked": 1, "prio": 0}
+    assert "c" not in storage.load_todos()  # Vorschau speichert nicht
+    assert storage.merge_todos(old)["done"] == 1
+    state = storage.load_todos()
+    assert state["c"] and not state.get("d") and state["_parked"] == {"e": "2026-11-30"} and state["b"]

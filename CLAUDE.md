@@ -204,9 +204,13 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
 - Antwortmöglichkeiten als große Karten (Container `ansopts_L_…` mit Buchstaben, `ansopts_N_…` ohne; CSS in `app.py`,
   Farbe `--optc` aus `qcard_`). To-do-Kästchen in `tdrow_` als runde Abhak-Kreise (nur CSS).
 - Wochenablauf-Karten: „Aus früheren Wochen“ ohne Wochentrainings (`progress.week_cycle`).
-- Wochentraining erst nach Check 2: ein Training hakt das Trainings-To-do einer Vorlesung nur ab, wenn deren Check 2
-  erledigt/entfallen ist (`sessions.check2_pending`, `_mark_todos`); die Schritt-Pille wird nie grün, solange Check 2
-  offen ist, und zählt nur Trainings ab dem Tag von Check 2 (`progress.lecture_steps`).
+- Wochentraining-Pille (`progress.lecture_steps`) wird nie grün, solange Check 2 offen ist, und zählt nur Trainings ab
+  dem Tag von Check 2. Das Abhaken der To-dos (`sessions._mark_todos`) bleibt wie früher (Nutzerin wollte es so).
+- **Erledigt-Stand schützen:** `storage.load_todos` liest todos.json neu, wenn eine andere Sitzung sie geändert hat
+  (mtime), damit veraltete Tabs/Geräte keine Häkchen überschreiben. Einstellungen → Backup → „Erledigt-Stand
+  wiederherstellen“ (`export_view.todo_history_section`): Versionen von todos.json aus dem Verlauf des
+  Daten-Repos (`cloud_sync.file_history`/`file_version`), `storage.merge_todos` ergänzt nur (erledigt,
+  zurückgestellt, Priorität), entfernt nie etwas.
 - Mathe VL 8 vorverlegt auf 23.11. (30.11. entfällt): `storage.LECTURE_MOVES` verschiebt gespeicherte Daten und
   To-do-Schlüssel einmalig (`lecture_moves` in den Moduldaten); `planner.lecture_cancelled` blendet Vorlesungstermine
   ohne Eintrag im Kursplan auf „Heute“ aus.

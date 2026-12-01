@@ -576,14 +576,59 @@ def suggest_formulas(module_id: str, formulas: list[dict], source: str, chapter_
 # To-dos
 # ---------------------------------------------------------------------------
 
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def load_todos() -> dict:
-    if "_todos" not in st.session_state:
+    """Erledigt-Stand. Hat eine andere Sitzung (zweites Gerät, alter Tab) die Datei inzwischen geändert, wird neu
+    gelesen – sonst würde ein veralteter Stand beim nächsten Speichern fremde Häkchen überschreiben."""
+    mtime = _mtime(TODOS_PATH)
+    if "_todos" not in st.session_state or st.session_state.get("_todos_mtime") != mtime:
         st.session_state["_todos"] = _read_json(TODOS_PATH, {})
+        st.session_state["_todos_mtime"] = mtime
     return st.session_state["_todos"]
 
 
 def save_todos() -> None:
-    _write_json(TODOS_PATH, load_todos())
+    _write_json(TODOS_PATH, load_todos_cached())
+    st.session_state["_todos_mtime"] = _mtime(TODOS_PATH)
+
+
+def load_todos_cached() -> dict:
+    """Stand dieser Sitzung (inkl. noch nicht gespeicherter Änderungen)."""
+    if "_todos" not in st.session_state:
+        return load_todos()
+    return st.session_state["_todos"]
+
+
+def _merge_into(state: dict, old: dict) -> dict:
+    added = {"done": 0, "parked": 0, "prio": 0}
+    for key, value in old.items():
+        if not key.startswith("_") and value is True and not state.get(key):
+            state[key] = True
+            added["done"] += 1
+    for field, label in (("_parked", "parked"), ("_prio", "prio")):
+        for key, value in (old.get(field) or {}).items():
+            if key not in (state.get(field) or {}) and not state.get(key):
+                state.setdefault(field, {})[key] = value
+                added[label] += 1
+    return added
+
+
+def todo_merge_preview(old: dict) -> dict:
+    """Was eine frühere Version ergänzen würde (ohne zu speichern)."""
+    return _merge_into(copy.deepcopy(load_todos()), old)
+
+
+def merge_todos(old: dict) -> dict:
+    """Erledigt-/Zurückgestellt-Stand einer früheren Version ergänzen (nichts wird entfernt)."""
+    added = _merge_into(load_todos(), old)
+    save_todos()
+    return added
 
 
 # ---------------------------------------------------------------------------

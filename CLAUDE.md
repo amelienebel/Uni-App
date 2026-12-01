@@ -91,8 +91,9 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   (`topics.READ_DEFAULT`; alte gespeicherte „Alle“ ohne `read_v` 2 gelten als Nur mit Abbildungen). Session hat `part`; alte Checks ohne `part` = ganze Vorlesung
   (`sessions.single_check` → keine Nacharbeit-/Check-2-To-dos). Check 2 fällig am Tag nach dem Übungsblatt
   (`planner.check2_due` = `step_due(…, "check2")`).
-- **Wissensstand je Minithema** (`utils/mastery.py`): FSRS je Minithema, Leiter Single → Multiple Choice → Freitext
-  (Rechen-Minithemen enden bei MC/Zahl), falsch → Stufe runter, Tipp benutzt → zählt wie schwer, Übungs-Rückmeldung
+- **Wissensstand je Minithema** (`utils/mastery.py`): FSRS je Minithema, Leiter Single → Multiple Choice (seit
+  01.12.2026 keine Freitext-/Zahl-Fragen mehr: `mastery.top_level` = mc, `question_bank.question_type` nur sc/mc;
+  bei Multiple Choice kein Hinweis, wie viele richtig sind – weder in der Oberfläche noch in der Frage), falsch → Stufe runter, Tipp benutzt → zählt wie schwer, Übungs-Rückmeldung
   „schlecht“ → sofort fällig (`sessions.map_feedback`, Haiku). Archiv nur Hinweis (Reihenfolge, Einstieg MC bei
   „sicher“), gilt nicht als abgefragt.
 - **Fragenspeicher** (`utils/question_bank.py`): Frage höchstens 3-mal, mind. 1 andere Session dazwischen; Klausurstil-
@@ -161,7 +162,13 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   wiederverwendet, Hinweise fließen in neue Fragen zum Minithema ein (`sessions.feedback_notes`).
 - Heute/Wochenplan: To-dos mit Priorität stehen oben unter „Als Nächstes“ (1 zuerst, mit Aufgaben-Symbol), der Rest
   darunter je Tag nach Kategorie (`common.grouped`: Nacharbeiten, Check, Übungsblatt, Wochentraining, Sonstiges;
-  `common.prio_button`, todos.json → `_prio`, tippen schaltet 1 → 2 → 3 → keine). Stundenplan kompakt (Container
+  `common.prio_button`, todos.json → `_prio`, Antippen öffnet Auswahl 1 / 2 / 3 / keine – Popover OHNE eigenen
+  `key`, sonst öffnet er nicht; Key am umgebenden Container).
+- **Lernzeit** (seit 01.12.2026, Seite `PAGES["time"]`, `views/time_view.py`, `utils/timelog.py`, data/timelog.json):
+  Start/Stopp-Knopf je To-do (`common.timer_button`, Heute und Wochenübersicht), immer nur ein Timer, unter 1 Min.
+  verworfen, max. 12 Std.; laufender Timer auch in der Seitenleiste; Seite mit freiem Timer, Nachtragen, Zeitraum,
+  Kennzahlen, Diagramme je Tag (Semester: je Woche)/Modul/Aufgabenart, Tabelle je Aufgabe, Einträge ändern/löschen.
+  Keine KI, kostet nichts. Stundenplan kompakt (Container
   `ttgrid`, eine Zeile „Modul Art / Zeit“, leere Zeitblöcke der Woche ausgeblendet, Raum nur beim Drüberfahren).
 - **VWL-Tutoriumsblätter** (`config.json` → `tutorial_sheets_from: 1`, `planner.tutorial_sheets`/`tutorial_key`/
   `tutorial_title`): Tutoriumsblatt n gehört zum Übungsblatt mit Index n (Tut 1 ↔ Übung 2, Tut 4 ↔ Übung 5), eigene
@@ -197,6 +204,9 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
 - Antwortmöglichkeiten als große Karten (Container `ansopts_L_…` mit Buchstaben, `ansopts_N_…` ohne; CSS in `app.py`,
   Farbe `--optc` aus `qcard_`). To-do-Kästchen in `tdrow_` als runde Abhak-Kreise (nur CSS).
 - Wochenablauf-Karten: „Aus früheren Wochen“ ohne Wochentrainings (`progress.week_cycle`).
+- Wochentraining erst nach Check 2: ein Training hakt das Trainings-To-do einer Vorlesung nur ab, wenn deren Check 2
+  erledigt/entfallen ist (`sessions.check2_pending`, `_mark_todos`); die Schritt-Pille wird nie grün, solange Check 2
+  offen ist, und zählt nur Trainings ab dem Tag von Check 2 (`progress.lecture_steps`).
 - Mathe VL 8 vorverlegt auf 23.11. (30.11. entfällt): `storage.LECTURE_MOVES` verschiebt gespeicherte Daten und
   To-do-Schlüssel einmalig (`lecture_moves` in den Moduldaten); `planner.lecture_cancelled` blendet Vorlesungstermine
   ohne Eintrag im Kursplan auf „Heute“ aus.

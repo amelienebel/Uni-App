@@ -47,13 +47,7 @@ def calc_rule(settings: dict) -> str:
 
 def question_type(mt: dict, level: str, settings: dict) -> str:
     """Fragetyp aus Stufe und Art des Minithemas (Rechnen nie als Freitext/Formeleingabe)."""
-    if mt.get("kind") == "kopfrechnen":
-        if level == "sc":
-            return "sc"
-        return "mc" if settings.get("calculator") else "zahl"
-    if mt.get("kind") == "rechenweg":
-        return "sc" if level == "sc" else "mc"
-    return {"sc": "sc", "mc": "mc"}.get(level, "freitext")
+    return "sc" if level == "sc" else "mc"
 
 
 def minutes(q: dict) -> float:
@@ -135,7 +129,8 @@ Du schreibst Klausur-Übungsfragen für eine BWL-Studentin (LMU, 1. Semester) �
 Fragetypen:
 - "sc": Single Choice, genau 4 Optionen, genau eine richtig (correct_indices = [Index 0–3]).
 - "mc": Multiple Choice, genau 5 Optionen, GENAU so viele richtig wie „richtige=k“ in der Auftragszeile verlangt
-  (1 bis 5 – auch nur eine oder alle fünf sind erlaubt; correct_indices = alle richtigen, 0–4).
+  (1 bis 5 – auch nur eine oder alle fünf sind erlaubt; correct_indices = alle richtigen, 0–4). Die Frage verrät
+  NIE, wie viele Optionen richtig sind (kein „Welche zwei …“, „Welche Aussage …“ im Singular, „Wählen Sie drei“).
 - Die Optionen werden danach zufällig gemischt: nirgends (Frage, Optionen, Tipps, option_notes, explanation)
   Buchstaben oder Positionen von Optionen nennen („A“, „Antwort b“, „die erste Option“, „A und C“).
 - "zahl": Kopfrechnen – die Antwort ist EINE Zahl mit eindeutigem, glattem Ergebnis (number_answer, z. B. "120"

@@ -81,7 +81,6 @@ def _answer_input(q: dict, key: str, item: dict):
                               format_func=lambda j: q["options"][j], label_visibility="collapsed")
         return [] if choice is None else [choice]
     if q["type"] == "mc":
-        st.caption("Eine oder mehrere Antworten sind richtig.")
         with st.container(key=f"ansopts_L_{key}"):
             return [j for j, opt in enumerate(q["options"])
                     if st.checkbox(opt, key=f"{key}_mc_{j}", disabled=done, value=bool(done and j in (stored or [])))]

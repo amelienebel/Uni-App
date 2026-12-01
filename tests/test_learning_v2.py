@@ -209,9 +209,9 @@ def test_grade_conversion_and_ladder():
     mastery.record(data, mt, True, "schwer", source="training", question_id="q", level_asked="mc")
     assert mastery.current_level(data, mt) == "mc"  # schwer → bleibt
     mastery.record(data, mt, True, "einfach", source="training", question_id="q", level_asked="mc")
-    assert mastery.current_level(data, mt) == "freitext"
-    mastery.record(data, mt, False, "schwer", source="training", question_id="q", level_asked="freitext")
-    assert mastery.current_level(data, mt) == "mc" and mastery.status(data, mt) == "unsicher"
+    assert mastery.current_level(data, mt) == "mc"  # nur noch Single/Multiple Choice, kein Freitext
+    mastery.record(data, mt, False, "schwer", source="training", question_id="q", level_asked="mc")
+    assert mastery.current_level(data, mt) == "sc" and mastery.status(data, mt) == "unsicher"
     mastery.record(data, calc, True, "einfach", source="check", question_id="q", level_asked="mc")
     assert mastery.current_level(data, calc) == "mc"  # Rechnen nie als Freitext
     assert mastery.fsrs_grade(True, "einfach", hints_used=1) == 1  # Tipp benutzt → zählt wie schwer
@@ -245,9 +245,10 @@ def test_question_reuse_rules_and_number_parsing():
     assert q["retired"] and qb.reusable(data, "m", "sc", 20, {}) is None  # höchstens 3-mal
     assert qb.parse_number("1.000") == qb.parse_number("1000") and qb.parse_number("0,25") == qb.parse_number(".25")
     assert qb.check_number({"number_answer": "120"}, "120,0") and not qb.check_number({"number_answer": "120"}, "121")
-    assert qb.question_type({"kind": "kopfrechnen"}, "mc", {}) == "zahl"
-    assert qb.question_type({"kind": "kopfrechnen"}, "mc", {"calculator": True}) == "mc"
-    assert qb.question_type({"kind": "wissen"}, "freitext", {}) == "freitext"
+    # nur noch Single und Multiple Choice
+    assert qb.question_type({"kind": "kopfrechnen"}, "mc", {}) == "mc"
+    assert qb.question_type({"kind": "wissen"}, "freitext", {}) == "mc"
+    assert qb.question_type({"kind": "wissen"}, "sc", {}) == "sc"
 
 
 def test_plan_check_and_training_priorities(monkeypatch):
@@ -615,20 +616,17 @@ def test_priority_and_grouping():
              {"key": "c", "kind": "Upload", "due": date(2026, 11, 5), "module_id": "m"},
              {"key": "d", "kind": "Upload", "due": date(2026, 11, 1), "module_id": "m"},
              {"key": "e", "kind": "Eigenes", "due": date(2026, 11, 1), "module_id": None}]
-    common._cycle_prio("c")  # → 1
+    common._set_prio("c", 1)
     assert common.prio_of("c") == 1
     groups = common.grouped(todos)
     # Vorgenommenes (mit Priorität) steht oben, der Rest darunter nach Kategorie
     assert [g for g, _ in groups] == ["Als Nächstes", "Upload", "Übungsblatt", "Wochentraining", "Sonstiges"]
     assert [t["key"] for t in groups[0][1]] == ["c"] and [t["key"] for t in groups[1][1]] == ["d"]
-    common._cycle_prio("a")
-    common._cycle_prio("a")  # → 2
+    common._set_prio("a", 3)
+    common._set_prio("a", 2)  # direkt umstellen, ohne Umweg über „keine“
     assert [t["key"] for t in common.grouped(todos)[0][1]] == ["c", "a"]
-    for _ in range(2):
-        common._cycle_prio("a")
-    for _ in range(3):
-        common._cycle_prio("c")
-    assert common.prio_of("c") is None
+    common._set_prio("c", None)
+    assert common.prio_of("c") is None and common.prio_of("a") == 2
     del storage
 
 
@@ -907,3 +905,36 @@ def test_choice_options_shuffled_evenly():
     qb.shuffle_options(q)
     assert sorted(q["options"][i] for i in q["correct_indices"]) == ["b", "d"]
     assert "richtige=k" in qb.QUESTIONS_SYSTEM and "auch nur eine oder alle fünf" in qb.QUESTIONS_SYSTEM
+
+
+def test_timelog_start_stop_and_stats(monkeypatch):
+    from datetime import datetime as dt
+
+    from utils import timelog
+
+    clock = {"t": dt(2026, 12, 1, 10, 0)}
+    monkeypatch.setattr(timelog, "now", lambda: clock["t"])
+    timelog.toggle("k1", "m", "Check 1", "Check 1 VL 3")
+    assert timelog.is_running("k1")
+    clock["t"] = dt(2026, 12, 1, 10, 45)
+    timelog.toggle("k2", "m", "Upload", "Upload")  # neuer Start beendet den laufenden
+    assert timelog.is_running("k2") and not timelog.is_running("k1")
+    clock["t"] = dt(2026, 12, 1, 10, 45, 20)
+    assert timelog.stop() is None  # unter 1 Minute zählt nicht
+    rows = timelog.entries(date(2026, 12, 1), date(2026, 12, 1))
+    assert len(rows) == 1 and rows[0]["minutes"] == 45 and rows[0]["kind"] == "Check 1"
+    timelog.update_minutes(rows[0]["id"], 30)
+    assert timelog.entries()[0]["minutes"] == 30
+    timelog.delete(rows[0]["id"])
+    assert timelog.entries() == []
+
+
+def test_training_waits_for_check2(monkeypatch):
+    """Wochentraining wird nicht vor Check 2 derselben Vorlesung grün."""
+    from utils import sessions
+
+    data = {"minitopics": [], "sessions": []}
+    lec = {"id": "L1", "date": date(2026, 11, 2)}
+    assert sessions.check2_pending(data, "m", lec, {})
+    assert not sessions.check2_pending(data, "m", lec, {sessions.planner.lecture_key("m", lec["date"], "check2"): True})
+    assert not sessions.check2_pending({"legacy_lectures": ["L1"]}, "m", lec, {})

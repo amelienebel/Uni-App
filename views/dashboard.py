@@ -14,7 +14,7 @@ from utils.config import WEEKDAYS, get_module
 from utils.storage import (chapter_number, days_until_exam, get_exam_date, get_schedule, lecture_breaks,
                            load_module, load_settings, load_todos, save_todos, semester_dates, today)
 from views import cards_center
-from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, prio_of, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, todo_module, toggle_todo
+from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, prio_of, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, todo_module, toggle_todo
 
 SLOTS = [8, 10, 12, 14, 16, 18]
 SLOT_LABELS = {s: f"{s:02d}–{s + 2:02d}" for s in SLOTS}
@@ -134,6 +134,7 @@ def _todo_widget(t: dict, cfg: dict, modules_data: dict, todo_state: dict, monda
         with c3.container(horizontal=True, gap="small"):
             prio_button(st, t["key"], key)
             park_button(st, t, key, now)
+            timer_button(st, t, key)
             _move_popover(t, monday, place)
 
 

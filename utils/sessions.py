@@ -529,7 +529,7 @@ def rate(cfg: dict, module_id: str, session: dict, idx: int, self_grade: str) ->
     done = current_index(session) >= len(session["items"])
     if done:
         session["finished_at"] = now_iso()
-        _mark_todos(cfg, module_id, session)
+        _mark_todos(cfg, module_id, session, data)
     save_module(module_id)
     return done
 
@@ -570,7 +570,16 @@ def summary(session: dict) -> dict:
             "self": {g: sum(1 for it in items if it.get("self") == g) for g in mastery.SELF_GRADES}}
 
 
-def _mark_todos(cfg: dict, module_id: str, session: dict) -> None:
+def check2_pending(data: dict, module_id: str, lec: dict, state: dict) -> bool:
+    """Check 2 der Vorlesung steht noch aus (das Wochentraining dazu gilt erst danach als erledigt)."""
+    lec_id = lec["id"]
+    if is_legacy(data, lec_id) or single_check(data, lec_id) or check_done(data, lec_id, 2) \
+            or state.get(planner.lecture_key(module_id, lec["date"], "check2")):
+        return False
+    return not (topics.minitopics(data, lec_id) and not halves(data, lec_id)[1])
+
+
+def _mark_todos(cfg: dict, module_id: str, session: dict, data: dict | None = None) -> None:
     state = load_todos()
     module = get_module(cfg, module_id)
     if session["kind"] == "check" and session.get("lecture_id"):
@@ -580,7 +589,12 @@ def _mark_todos(cfg: dict, module_id: str, session: dict) -> None:
     else:
         windows = planner.training_windows(cfg, module, get_schedule(cfg), lecture_breaks(cfg))
         now = today()
-        for w in windows:  # ein Training erledigt alle bis heute offenen Trainings-To-dos des Moduls
+        data = data if data is not None else load_module(module_id)
+        by_date = {x["date"]: x for x in lectures(cfg, module_id)}
+        for w in windows:  # ein Training erledigt alle bis heute offenen Trainings-To-dos des Moduls –
+            lec = by_date.get(w.get("lecture_date"))  # aber erst nach Check 2 der Vorlesung (Reihenfolge)
+            if lec and check2_pending(data, module_id, lec, state):
+                continue
             if w["start"] <= now and not state.get(w["key"]):
                 state[w["key"]] = True
     save_todos()

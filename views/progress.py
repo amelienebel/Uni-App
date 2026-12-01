@@ -86,8 +86,16 @@ def lecture_steps(cfg: dict, module: dict, data: dict, lec: dict, exs: list[dict
                    if w.get("lecture_date") == lec["date"]), None)
     if window:
         keys["Wochentraining"] = [window["key"]]
-        trained = bool(state.get(window["key"])) or any(d >= window["start"] for d in _finished_dates(data, "training"))
-        steps.append(("Wochentraining", status(trained, window["due"], todo_key=window["key"]), ("training", None)))
+        start = window["start"]
+        for s in sessions.finished(data, "check", lec["id"]):  # Training zählt erst ab Check 2
+            if s.get("part") == 2 and s.get("finished_at"):
+                start = max(start, datetime.fromisoformat(s["finished_at"]).date())
+        trained = bool(state.get(window["key"])) or any(d >= start for d in _finished_dates(data, "training"))
+        if trained and steps[-1][1] in ("open", "overdue", "parked"):  # Reihenfolge: erst Check 2, dann Training
+            steps.append(("Wochentraining", "open", ("training", None)))
+        else:
+            steps.append(("Wochentraining", status(trained, window["due"], todo_key=window["key"]),
+                          ("training", None)))
     else:
         steps.append(("Wochentraining", "na", ("training", None)))
     if with_keys:

@@ -16,10 +16,11 @@ st.set_page_config(page_title="Amelies Lern-App", page_icon=":material/school:",
 from utils import ai, cloud_sync, storage  # noqa: E402  (set_page_config muss zuerst kommen)
 from utils.config import WEEKDAYS, get_module, get_secret, load_config, module_ids, module_label  # noqa: E402
 from views import (bulk_upload, cards_center, check_center, dashboard, exam_plan_view, module_view,  # noqa: E402
-                   quiz_center, session_ui, settings_view, today_view, training_center)
+                   quiz_center, session_ui, settings_view, time_view, today_view, training_center)
 from utils import migration, planner  # noqa: E402
 from views.common import NAV_PAGES, PAGES, back_button, goto, micon, open_unit, track_history  # noqa: E402
-from utils import upload_debug  # noqa: E402
+from utils import timelog, upload_debug  # noqa: E402
+from datetime import datetime  # noqa: E402
 
 upload_debug.install()
 
@@ -285,6 +286,18 @@ st.markdown("""
   [class*="st-key-prio_3_"] button { background: #5B7FCC; border-color: #5B7FCC; color: #fff; }
   [class*="st-key-prio_"] button p { color: inherit; font-weight: 700; }
   .grp-head { height: 0.35rem; }
+  /* Lern-Timer je Aufgabe */
+  [class*="st-key-tmr_off_"] button, [class*="st-key-tmr_on_"] button { min-height: 1.8rem !important;
+    min-width: 1.8rem; padding: 0 0.45rem; border-radius: 999px; }
+  [class*="st-key-tmr_off_"] button { border: 1.5px dashed rgba(128, 128, 128, 0.45); background: transparent;
+    opacity: 0.6; }
+  [class*="st-key-tmr_on_"] button { background: #2E9D5B; border-color: #2E9D5B; color: #fff; }
+  [class*="st-key-tmr_on_"] button [data-testid="stIconMaterial"] { color: #fff !important; }
+  [class*="st-key-prioset_1_"] button[kind="primary"] { background: #D6455D; border-color: #D6455D; }
+  [class*="st-key-prioset_2_"] button[kind="primary"] { background: #E08A1E; border-color: #E08A1E; }
+  [class*="st-key-prioset_3_"] button[kind="primary"] { background: #5B7FCC; border-color: #5B7FCC; }
+  .st-key-tmr_side { background: rgba(46, 157, 91, 0.1); border-radius: 0.6rem; padding: 0.3rem 0.6rem; }
+  .st-key-tmr_side p { margin: 0; font-size: 0.9rem; }
   /* Antwortmöglichkeiten nach dem Auswerten: je ein Block mit farbigem Rand */
   [class*="st-key-opt_"] { border-left: 4px solid; border-radius: 0.5rem; padding: 0.5rem 0.85rem;
     margin-bottom: 0.15rem; gap: 0.15rem; }
@@ -357,7 +370,7 @@ st.markdown("""
       flex: 1 1 calc(100% - 2.2rem) !important; }
     [class*="st-key-tdrow_"][class*="_today_"] [data-testid="stColumn"]:nth-child(3) { flex: 1 1 0 !important;
       padding-left: 2rem; margin-top: -0.6rem; }
-    [class*="st-key-tdrow_"][class*="_today_"] [data-testid="stColumn"]:nth-child(4) { flex: 0 0 auto !important; }
+    [class*="st-key-tdrow_"][class*="_today_"] [data-testid="stColumn"]:nth-child(n+4) { flex: 0 0 auto !important; }
     button[kind="primary"], button[kind="secondary"] { min-height: 2.6rem; }
     [data-testid="stHorizontalBlock"]:has([class*="st-key-sg_"]) { flex-wrap: nowrap !important; gap: 0.4rem; }
     [data-testid="stHorizontalBlock"]:has([class*="st-key-sg_"]) [data-testid="stColumn"] { min-width: 0 !important;
@@ -420,6 +433,15 @@ def sidebar() -> None:
         icon, _, text = label.partition(": ")
         st.button(text, key=f"navpage_{key}", icon=icon + ":", width="stretch",
                   type="primary" if page == label else "tertiary", on_click=goto, args=(key,))
+
+    running = timelog.running()
+    if running:  # laufender Lern-Timer
+        with st.container(key="tmr_side", horizontal=True, vertical_alignment="center", gap="small"):
+            started = datetime.fromisoformat(running["start"])
+            mod = next((m["short"] for m in cfg["modules"] if m["id"] == running.get("module_id")), "")
+            st.markdown(f":material/timer: {f'**{mod}** · ' if mod else ''}{running.get('title') or running.get('kind')}"
+                        f" · seit {started:%H:%M}")
+            st.button("", key="tmr_on_side", icon=":material/stop:", help="Timer stoppen", on_click=timelog.stop)
 
     # Module direkt als Unterpunkte (ohne Aufklappen)
     st.markdown("<div class='small-muted' style='margin:0.4rem 0 0.2rem 0'>Module</div>", unsafe_allow_html=True)
@@ -493,5 +515,7 @@ elif page == PAGES["cards"]:
     (check_center if planner.LEARNING_V2 else cards_center).render(cfg)
 elif page == PAGES["quiz"]:
     (training_center if planner.LEARNING_V2 else quiz_center).render(cfg)
+elif page == PAGES["time"]:
+    time_view.render(cfg)
 else:
     settings_view.render(cfg)

@@ -13,7 +13,7 @@ from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, semester_dates, today)
 from views import cards_center
-from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
+from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
 
 
 def _safe(text: str) -> str:
@@ -33,7 +33,7 @@ def _todo_row(cfg: dict, t: dict, modules_data: dict, state: dict, now, with_kin
     key = f"today_{t['key']}"
     st.session_state[key] = planner.todo_done(t, modules_data, state)
     with st.container(key=f"tdrow_{module['id']}_today_{_safe(t['key'])}"):
-        c0, c1, c2, c3, c4 = st.columns([0.5, 8, 3, 0.8, 0.8], vertical_alignment="center")
+        c0, c1, c2, c3, c4, c5 = st.columns([0.5, 8, 3, 0.8, 0.8, 0.8], vertical_alignment="center")
         c0.checkbox("Erledigt", key=key, on_change=toggle_todo, args=(t, key), label_visibility="collapsed")
         c1.button(f"**{module['short']}** · " + (f"{kind_icon(t['kind'])} " if with_kind else "") + todo_text(t),
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
@@ -44,6 +44,7 @@ def _todo_row(cfg: dict, t: dict, modules_data: dict, state: dict, now, with_kin
                       on_click=delete_custom_todo, args=(t["key"],))
         prio_button(c3, t["key"], key)
         park_button(c4, t, key, now)
+        timer_button(c5, t, key)
 
 
 def render(cfg: dict) -> None:

@@ -22,6 +22,7 @@ PAGES = {
     "examplan": ":material/event_note: Klausur-Lernplan",
     # "bulk": ":material/cloud_upload: Bulk-Upload",  archiviert (views/bulk_upload.py bleibt erhalten)
     "settings": ":material/settings: Einstellungen",
+    "time": ":material/timer: Lernzeit",
     "module": ":material/school: Module",  # nicht in der Navigation – Module stehen direkt in der Seitenleiste
 }
 NAV_PAGES = list(PAGES.values())
@@ -93,15 +94,14 @@ def prio_of(key: str) -> int | None:
     return (load_todos().get("_prio") or {}).get(key)
 
 
-def _cycle_prio(key: str) -> None:
+def _set_prio(key: str, value: int | None) -> None:
     from utils.storage import load_todos, save_todos
 
     prios = load_todos().setdefault("_prio", {})
-    nxt = {None: 1, 1: 2, 2: 3, 3: None}[prios.get(key)]
-    if nxt is None:
+    if value is None:
         prios.pop(key, None)
     else:
-        prios[key] = nxt
+        prios[key] = value
     save_todos()
 
 
@@ -139,10 +139,28 @@ def parked_list(cfg: dict, todos: list[dict], key: str) -> None:
 
 
 def prio_button(container, todo_key: str, widget_key: str) -> None:
-    """Kleiner Knopf: tippen schaltet Priorität 1 → 2 → 3 → keine."""
+    """Kleiner Knopf: öffnet eine Auswahl Priorität 1 / 2 / 3 / keine."""
     p = prio_of(todo_key)
-    container.button(str(p) if p else "", key=f"prio_{p or 0}_{widget_key}", icon=None if p else ":material/flag:",
-                     help="Priorität (1 = am wichtigsten) – tippen zum Ändern", on_click=_cycle_prio, args=(todo_key,))
+    pop = container.container(key=f"prio_{p or 0}_{widget_key}").popover(str(p) if p else "",
+                                                                       icon=None if p else ":material/flag:")
+    with pop:
+        cols = st.columns(4)
+        for col, value in zip(cols, (1, 2, 3, None)):
+            col.button(str(value) if value else "", icon=None if value else ":material/block:",
+                       key=f"prioset_{value or 0}_{widget_key}", type="primary" if value == p else "secondary",
+                       help=None if value else "Keine Priorität", on_click=_set_prio, args=(todo_key, value))
+
+
+def timer_button(container, t: dict, widget_key: str) -> None:
+    """Start/Stopp der Lernzeit für diese Aufgabe (Statistik auf der Seite „Lernzeit“)."""
+    from utils import timelog
+
+    on = timelog.is_running(t["key"])
+    title = (t.get("short") or t.get("title") or "").strip()
+    container.button("", key=f"tmr_{'on' if on else 'off'}_{widget_key}",
+                     icon=":material/stop:" if on else ":material/play_arrow:",
+                     help="Timer stoppen" if on else "Timer starten", on_click=timelog.toggle,
+                     args=(t["key"], t.get("module_id"), t.get("kind") or "Sonstiges", title))
 
 
 def sort_todos(todos: list[dict]) -> list[dict]:

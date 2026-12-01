@@ -3,8 +3,7 @@
 - Jede Antwort im Vorlesungs-Check oder Wochentraining wird mit der Selbstbewertung (schwer/mittel/einfach)
   zu einer FSRS-Bewertung kombiniert: falsch → „Nochmal“, teilweise/schwer → „Schwer“, mittel → „Gut“,
   einfach → „Leicht“. Ein benutzter Tipp drückt eine richtige Antwort auf „Schwer“.
-- Leiter je Minithema: Single Choice → Multiple Choice → Freitext. Rechen-Minithemen (Rechenweg, Kopfrechnen)
-  enden bei Multiple Choice bzw. Zahl-Eingabe – es werden nie Formeln getippt.
+- Leiter je Minithema: Single Choice → Multiple Choice (keine Freitext-/Zahl-Aufgaben mehr).
 - Alte Karteikarten (Archiv) liefern nur einen HINWEIS (schwach/mittel/sicher): Er beeinflusst Reihenfolge und
   Einstiegsstufe, aber ein Minithema gilt erst als abgefragt/gelernt, wenn es wirklich gefragt wurde.
 """
@@ -27,7 +26,8 @@ STATUS_COLORS = {"neu": "#9AA3AF", "unsicher": "#D6455D", "wird sicher": "#E08A1
 
 
 def top_level(mt: dict) -> str:
-    return "mc" if mt.get("kind") in ("rechenweg", "kopfrechnen") else "freitext"
+    """Nur noch Single und Multiple Choice (auf Wunsch keine Freitext-/Zahl-Aufgaben mehr)."""
+    return "mc"
 
 
 def entry(data: dict, mt_id: str) -> dict:

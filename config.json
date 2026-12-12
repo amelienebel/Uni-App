@@ -25,6 +25,75 @@
         "date": "2027-01-08",
         "text": "Letzter Tag Klausuranmeldung im LSF"
       }
+    ],
+    "events": [
+      {
+        "date": "2026-12-18",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Tutorium ExRW",
+        "module_id": "rewe"
+      },
+      {
+        "date": "2026-12-23",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Übung Statistik",
+        "module_id": "statistik"
+      },
+      {
+        "date": "2027-01-15",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Tutorium ExRW",
+        "module_id": "rewe"
+      },
+      {
+        "date": "2027-01-22",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Tutorium ExRW",
+        "module_id": "rewe"
+      },
+      {
+        "date": "2027-01-25",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Mathe Übung",
+        "module_id": "mathe"
+      },
+      {
+        "date": "2027-01-29",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Tutorium ExRW",
+        "module_id": "rewe"
+      },
+      {
+        "date": "2027-02-03",
+        "start": "08:00",
+        "end": "10:00",
+        "title": "ExRW Übungsklausur (Option 1)",
+        "module_id": "rewe",
+        "choice": "rewe_uebklausur",
+        "option": 1
+      },
+      {
+        "date": "2027-02-04",
+        "start": "16:00",
+        "end": "18:00",
+        "title": "ExRW Übungsklausur (Option 2)",
+        "module_id": "rewe",
+        "choice": "rewe_uebklausur",
+        "option": 2
+      },
+      {
+        "date": "2027-02-05",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "Online-Tutorium ExRW",
+        "module_id": "rewe"
+      }
     ]
   },
   "modules": [
@@ -287,7 +356,12 @@
         }
       },
       "symbol": "calculate",
-      "exercise_chapters_version": 1
+      "exercise_chapters_version": 1,
+      "exam_prep": {
+        "extra": [
+          "Rechenregeln lernen"
+        ]
+      }
     },
     {
       "id": "rewe",
@@ -580,7 +654,12 @@
           "weeks": 0
         }
       },
-      "symbol": "receipt_long"
+      "symbol": "receipt_long",
+      "exam_prep": {
+        "extra": [
+          "Moodle-Quiz üben"
+        ]
+      }
     },
     {
       "id": "invfin",
@@ -823,7 +902,13 @@
           "weeks": 1
         }
       },
-      "symbol": "account_balance"
+      "symbol": "account_balance",
+      "exam_prep": {
+        "extra": [
+          "Formeln üben, die nicht in der Formelsammlung stehen",
+          "Moodle-Quiz machen"
+        ]
+      }
     },
     {
       "id": "vwl",
@@ -1122,7 +1207,12 @@
           "weeks": 1
         }
       },
-      "symbol": "public"
+      "symbol": "public",
+      "exam_prep": {
+        "extra": [
+          "KI-Quiz machen"
+        ]
+      }
     },
     {
       "id": "statistik",
@@ -1384,7 +1474,13 @@
           "weeks": 1
         }
       },
-      "symbol": "bar_chart"
+      "symbol": "bar_chart",
+      "exam_prep": {
+        "extra": [
+          "Cheat Sheet erstellen",
+          "R-Outputs lesen lernen"
+        ]
+      }
     }
   ],
   "document_types": {

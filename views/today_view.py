@@ -158,7 +158,7 @@ def render(cfg: dict) -> None:
         # --- Klausur-Lernplan --------------------------------------------------------
         conf = load_extra("exam_plan").get("settings", {})
         start_date = exam_plan.start_of(conf)
-        if now >= start_date:
+        if now >= start_date and not planner.EXAM_PREP_V2:  # neu: Klausur-To-dos stehen direkt bei den To-dos
             st.subheader(":material/event_note: Klausur-Lernplan heute")
             plan = exam_plan.build_plan(cfg, modules_data, state, start_date, now,
                                         conf.get("weekday_blocks", 2), conf.get("weekend_blocks", 3))

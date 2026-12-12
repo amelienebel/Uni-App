@@ -264,6 +264,33 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Pakete à 8, nur Optionen + option_notes umformuliert, gleiche Anzahl/Reihenfolge/richtige Positionen) →
   data["question_reviews"][qid] (status proposed/accepted/discarded); Bisher/Vorschlag nebeneinander, Übernehmen /
   Verwerfen / Alle übernehmen; alte Fassung bleibt in q["options_before"]. Nichts ändert sich ohne Klick.
+- **E7 (fertig):** 2. Durchgang aller Übungsblätter außer VWL-Tutorium (`units.has_second_round`/`second_round_on`/
+  `second_round_key` = `<plan_key>:r2`), auf der Übungsseite Kasten „2. Durchgang“ (Schalter „Einplanen“ →
+  data["second_round_off"], Timer, Erledigt mit geplantem Tag) + eigene Rückmeldung data["exercise_feedback2"]
+  (`units.exercise_feedback_round`, die erste bleibt); `sessions.map_feedback(…, rnd=2)` ordnet sie zu (Flags mit
+  exercise_id `<blatt>#2`, „lief gut“ schließt offene Schwächen des 1. Durchgangs), `needs_second_mapping`.
+- **E8 (fertig):** Kalender unten in der Wochenübersicht (`views/calendar_view.py`, `utils/scheduler.py`,
+  `utils/calendar_feed.py`): Lernzeit aus dem iCloud-Link (Einstellungen → Kalender, settings["calendar_url"], nur im
+  Daten-Repo; webcal → https, 15 Min. Zwischenspeicher, `icalendar` + `recurring-ical-events`, alles = Lernzeit,
+  ganztägige Termine nicht), sonst/bei Fehler Wochenmuster settings["study_times"] (Voreinstellung 09:00–15:00).
+  Minus Vorlesungen (Stundenplan), feste Termine (config.json → app.events; ExRW-Übungsklausur mit Wahl
+  settings["event_choices"], bis zur Wahl beide), Klausurtage. Je Tag Quiz-Block (40 Min.), dann offene To-dos nach
+  Frist/Priorität (Dauer `exam_prep.estimate`: Mittel der letzten 5 Zeiten derselben Art, möglichst desselben Moduls,
+  sonst Startwert settings["duration_defaults"]; lange Aufgaben aufgeteilt „1/2“; 2. Durchgang/Altklausuren nie vor
+  ihrem Start, `not_before`). Verschieben per Klick (Popover Tag + Beginn → extra „calendar_plan“ pins, Knopf
+  „Wieder automatisch“). „Passt nicht in deine Lernzeiten“ mit Summe. Handy: Liste je Tag. CSS `calgrid`, `calblk_`.
+- **E9 (fertig):** `planner.EXAM_PREP_V2 = True`: Seite „Klausurvorbereitung“ (`PAGES["examplan"]`,
+  `views/exam_prep_view.py`, alter Plan `exam_plan_view.py`/`exam_plan.py` bleibt, Heute-Abschnitt „Klausur-Lernplan“
+  aus): Kennzahlen Noch nötig / Freie Lernzeit bis zur letzten Klausur / Passt nicht, Aufklapper „Dauern“
+  (Startwerte), je Modul (nach Klausurdatum) x von y Minithemen sicher + „Noch nicht sicher“ (Punkte, Fokus), To-dos
+  mit geplantem Tag, Timer, Abhaken; Altklausuren 5 ↔ 10 (data["exam_prep"]["altklausuren"], Titel mit hochgeladener
+  Altklausur-Datei). `utils/exam_prep.py`: Items (2. Durchgang ab 26.12. bzw. nach der Blatt-Frist; Altklausuren und
+  Zusatz-To-dos aus config.json → module["exam_prep"]["extra"] ab 26.01.2027; Frist = Tag vor der Klausur), Verteilung
+  früheste Frist zuerst in die freie Zeit (Lernzeit − Termine − Quiz − fällige reguläre To-dos), zu spät → `late`
+  (rot), Ergebnis zwischengespeichert (Signatur). To-dos über `planner.generate_todos(with_prep=True)` →
+  `exam_prep.todos_between` auch auf Heute/Wochenübersicht (Arten „2. Durchgang“, „Altklausur“, „Klausur-Extra“;
+  Klick auf `…:prep:…` öffnet die Seite). Alte To-dos „Altklausur unter Zeitdruck“ aus.
+- Lernzeit-Diagramm „Je Tag“: Tagessumme zweizeilig unter jeder Säule (Achsenbeschriftung `Tag|Summe`).
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 

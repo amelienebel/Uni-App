@@ -175,6 +175,38 @@ def has_feedback(data: dict, unit_id: str) -> bool:
     return any((fb.get(k) or "").strip() for k, _ in FEEDBACK_FIELDS)
 
 
+# --- Zweiter Durchgang der Übungsblätter (Umbau 3, E7) -----------------------------------------
+# Eigene Rückmeldung data["exercise_feedback2"][blatt] (gleiche Felder), die erste bleibt unverändert.
+# Abgewählte Blätter: data["second_round_off"] (Liste von Einheiten-IDs). VWL-Tutoriumsblätter haben keinen.
+
+def feedback_store(rnd: int) -> str:
+    return "exercise_feedback" if rnd == 1 else "exercise_feedback2"
+
+
+def exercise_feedback_round(data: dict, unit_id: str, rnd: int = 1) -> dict:
+    fb = data.setdefault(feedback_store(rnd), {}).setdefault(unit_id, {})
+    for field, _ in FEEDBACK_FIELDS:
+        fb.setdefault(field, "")
+    return fb
+
+
+def has_feedback_round(data: dict, unit_id: str, rnd: int = 1) -> bool:
+    fb = (data.get(feedback_store(rnd)) or {}).get(unit_id) or {}
+    return any((fb.get(k) or "").strip() for k, _ in FEEDBACK_FIELDS)
+
+
+def has_second_round(ex: dict) -> bool:
+    return ex.get("kind", "exercise") == "exercise" and not ex.get("tutorial") and "tutorial_nr" not in ex
+
+
+def second_round_on(data: dict, ex: dict) -> bool:
+    return has_second_round(ex) and ex["id"] not in (data.get("second_round_off") or [])
+
+
+def second_round_key(ex: dict) -> str:
+    return f"{ex['plan_key']}:r2"
+
+
 def unit_cards(data: dict, unit: dict) -> list[dict]:
     """Lernkarten einer Einheit (ältere Karten ohne Einheit zählen über ihr Kapitel zur Vorlesung)."""
     return [c for c in data["cards"] if c.get("unit") == unit["id"]

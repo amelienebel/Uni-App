@@ -104,24 +104,23 @@ def _charts(cfg: dict, rows: list[dict], first: date, last: date) -> None:
         buckets = [first + timedelta(days=i) for i in range((last - first).days + 1)]
         label = lambda d: f"{WEEKDAYS[d.weekday()][:2]} {d:%d.%m.}"  # noqa: E731
     per_day = df.groupby(["Tag", "Modul"], as_index=False)["Minuten"].sum()
+    totals = per_day.groupby("Tag")["Minuten"].sum().to_dict()
+    # Achsenbeschriftung zweizeilig: Tag | Summe (Tagessumme steht unter jeder Säule)
+    full = lambda d: f"{label(d)}|{timelog.format_minutes(totals[d]) if totals.get(d) else '–'}"  # noqa: E731
     per_day["Stunden"] = (per_day["Minuten"] / 60).round(2)
-    per_day["Datum"] = per_day["Tag"].map(label)
+    per_day["Datum"] = per_day["Tag"].map(full)
     per_day["Zeit"] = per_day["Minuten"].map(timelog.format_minutes)
-    order = [label(d) for d in buckets]
+    order = [full(d) for d in buckets]
     st.markdown("**Je Woche**" if weekly else "**Je Tag**")
-    day_sum = per_day.groupby("Datum", as_index=False)["Minuten"].sum()
-    day_sum["Stunden"] = (day_sum["Minuten"] / 60).round(2)
-    day_sum["Zeit"] = day_sum["Minuten"].map(timelog.format_minutes)
-    labels = alt.Chart(day_sum).mark_text(dy=-8, fontSize=11).encode(  # Tagessumme über jedem Balken
-        x=alt.X("Datum:N", sort=order, scale=alt.Scale(domain=order)), y="Stunden:Q", text="Zeit:N")
     bars = alt.Chart(per_day).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
-        x=alt.X("Datum:N", sort=order, scale=alt.Scale(domain=order), title=None, axis=alt.Axis(labelAngle=0)
-                if len(order) <= 7 else alt.Axis(labelAngle=-45)),
+        x=alt.X("Datum:N", sort=order, scale=alt.Scale(domain=order), title=None,
+                axis=alt.Axis(labelAngle=0 if len(order) <= 7 else -45, labelExpr="split(datum.label, '|')",
+                              labelFontSize=11, labelLineHeight=14)),
         y=alt.Y("sum(Stunden):Q", title="Stunden"),
         color=alt.Color("Modul:N", scale=scale, legend=alt.Legend(orient="bottom", title=None)),
-        tooltip=["Datum", "Modul", alt.Tooltip("Zeit:N", title="Zeit")],
+        tooltip=[alt.Tooltip("Modul"), alt.Tooltip("Zeit:N", title="Zeit")],
     )
-    st.altair_chart((bars + labels).properties(height=260), use_container_width=True)
+    st.altair_chart(bars.properties(height=280), use_container_width=True)
 
     c1, c2 = st.columns(2)
     with c1:

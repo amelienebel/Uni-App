@@ -356,7 +356,8 @@ def week_events(schedule: list[dict], monday: date) -> list[dict]:
 
 
 def generate_todos(cfg: dict, modules_data: dict[str, dict], schedule: list[dict], monday: date,
-                   semester_start: date, semester_end: date, learning: dict, breaks=()) -> list[dict]:
+                   semester_start: date, semester_end: date, learning: dict, breaks=(),
+                   with_prep: bool = True) -> list[dict]:
     """Erzeugt konkrete Aufgaben mit Fristen für die Woche ab `monday`.
 
     - Vorlesung vorbereiten / nachbereiten / Übungsblatt lösen: feste Wochentage pro Modul
@@ -486,7 +487,7 @@ def generate_todos(cfg: dict, modules_data: dict[str, dict], schedule: list[dict
                 "title": f"Lernkarten wiederholen (ca. {due_cards} fällig bis Sonntag)",
                 "due": monday + timedelta(days=6),
             })
-        if days is not None and 0 <= days <= 35:
+        if days is not None and 0 <= days <= 35 and not EXAM_PREP_V2:
             add({
                 "key": f"{module_id}:klausur:{iso_week}",
                 "module_id": module_id, "chapter_id": None, "status_field": None,
@@ -495,7 +496,13 @@ def generate_todos(cfg: dict, modules_data: dict[str, dict], schedule: list[dict
                 "due": monday + timedelta(days=5),
             })
 
-    todos.sort(key=lambda t: (t["due"], t["module_id"], t.get("step", 9)))
+    if EXAM_PREP_V2 and with_prep:  # Klausurvorbereitung: eingeplante To-dos (2. Durchgang, Altklausuren, Extras)
+        from utils import exam_prep
+
+        for t in exam_prep.todos_between(cfg, monday, sunday):
+            add(t)
+
+    todos.sort(key=lambda t: (t["due"], t["module_id"] or "", t.get("step", 9)))
     return todos
 
 
@@ -525,7 +532,9 @@ def single_check(module_data: dict, lec: dict) -> bool:
 
 
 NACHARBEIT_DAYS = 2  # Umbau 3: „Vorlesung nacharbeiten (inkl. Upload)“ 2 Tage nach dem Termin
-QUIZ_REPLACES_CHECKS = True  # Umbau 3: Check 1/2 und Wochentraining sind keine To-dos mehr (Quiz nach Lust und Laune)
+QUIZ_REPLACES_CHECKS = True
+# Umbau 3 E9: Klausurvorbereitung (2. Durchgang, Altklausuren, Zusatz-To-dos) statt altem Klausur-Lernplan
+EXAM_PREP_V2 = True  # Umbau 3: Check 1/2 und Wochentraining sind keine To-dos mehr (Quiz nach Lust und Laune)
 
 
 def nacharbeit_field(module_data: dict, lec: dict) -> str:

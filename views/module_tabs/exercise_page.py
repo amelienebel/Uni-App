@@ -8,7 +8,8 @@ from utils import planner
 from utils.config import WEEKDAYS_SHORT, get_module
 from utils.storage import chapter_label, get_schedule, lecture_breaks, load_module, load_todos, save_module
 from utils.storage import now_iso
-from utils.units import exercise_feedback, related_lectures, session_text, short_label, unit_docs
+from utils.units import (exercise_feedback_round, has_second_round, related_lectures, second_round_key,
+                         second_round_on, session_text, short_label, unit_docs)
 from views.common import done_button, open_unit, task_timer
 from views.module_tabs.files import file_list, show_messages, uploader
 
@@ -18,13 +19,14 @@ def _set_chapter(module_id: str, unit_id: str, widget_key: str) -> None:
     save_module(module_id)
 
 
-def _feedback(module_id: str, ex: dict) -> None:
+def _feedback(module_id: str, ex: dict, rnd: int = 1) -> None:
     """Rückmeldung aus der Übung (gut / ging so / schlecht) → wird den Minithemen zugeordnet."""
     data = load_module(module_id)
-    fb = exercise_feedback(data, ex["id"])
-    with st.container(border=True, key=f"fbbox_{ex['id'].replace(':', '_')}"):
-        st.markdown("#### :material/forum: Rückmeldung zum Blatt")
-        with st.form(f"exfb_{module_id}_{ex['id']}", border=False):
+    fb = exercise_feedback_round(data, ex["id"], rnd)
+    suffix = "" if rnd == 1 else "_r2"
+    with st.container(border=True, key=f"fbbox{suffix}_{ex['id'].replace(':', '_')}"):
+        st.markdown("#### :material/forum: Rückmeldung zum Blatt" + (" · 2. Durchgang" if rnd == 2 else ""))
+        with st.form(f"exfb{suffix}_{module_id}_{ex['id']}", border=False):
             c1, c2, c3 = st.columns(3)
             good = c1.text_area(":green[:material/thumb_up:] Lief gut", fb["good"], height=150)
             mid = c2.text_area(":orange[:material/thumbs_up_down:] Ging so", fb["mid"], height=150)
@@ -32,13 +34,13 @@ def _feedback(module_id: str, ex: dict) -> None:
             if st.form_submit_button("Speichern", type="primary", width="stretch"):
                 fb.update({"good": good.strip(), "mid": mid.strip(), "bad": bad.strip(), "updated_at": now_iso()})
                 save_module(module_id)
-                if _map_feedback(module_id, ex):
+                if _map_feedback(module_id, ex, rnd):
                     st.toast("Rückmeldung gespeichert und zugeordnet", icon=":material/check:")
         if fb.get("updated_at"):
             st.caption(f"Gespeichert am {fb['updated_at'][:16].replace('T', ' um ')}")
 
 
-def _map_feedback(module_id: str, ex: dict) -> bool:
+def _map_feedback(module_id: str, ex: dict, rnd: int = 1) -> bool:
     """Rückmeldung gleich den Minithemen zuordnen (fürs Wochentraining); klappt es nicht, beim Trainingsstart."""
     from utils import ai, planner, sessions
     from utils.config import load_config
@@ -50,7 +52,7 @@ def _map_feedback(module_id: str, ex: dict) -> bool:
         return False
     try:
         with st.spinner("Ordne Blatt und Rückmeldung den Minithemen zu …"):
-            sessions.map_feedback(load_config(), module_id, ex)
+            sessions.map_feedback(load_config(), module_id, ex, rnd)
     except ai.AIError as exc:
         st.error(f"Zuordnen hat nicht geklappt: {exc}")
         return False
@@ -174,3 +176,40 @@ def render(cfg: dict, module_id: str, ex: dict, lecs: list[dict], exs: list[dict
 
     _feedback(module_id, ex)
     _sheet_topics(cfg, module_id, ex, lecs)
+    _second_round(cfg, module_id, ex)
+
+
+def _toggle_second(module_id: str, ex_id: str, widget_key: str) -> None:
+    data = load_module(module_id)
+    off = data.setdefault("second_round_off", [])
+    if st.session_state[widget_key]:
+        if ex_id in off:
+            off.remove(ex_id)
+    elif ex_id not in off:
+        off.append(ex_id)
+    save_module(module_id)
+
+
+def _second_round(cfg: dict, module_id: str, ex: dict) -> None:
+    """2. Durchgang (Klausurvorbereitung): einplanen an/aus, erledigt, Timer, eigene Rückmeldung."""
+    if not has_second_round(ex):
+        return
+    from utils import exam_prep
+
+    data = load_module(module_id)
+    on = second_round_on(data, ex)
+    key = second_round_key(ex)
+    with st.container(border=True, key=f"r2box_{ex['id'].replace(':', '_')}"):
+        h1, h2 = st.columns([3, 2], vertical_alignment="center")
+        h1.markdown("#### :material/replay: 2. Durchgang")
+        tkey = f"r2on_{module_id}_{ex['id']}"
+        st.session_state[tkey] = on
+        h2.toggle("Einplanen", key=tkey, on_change=_toggle_second, args=(module_id, ex["id"], tkey))
+        if not on:
+            return
+        day = exam_prep.planned_day(cfg, module_id, key)
+        c1, c2 = st.columns(2)
+        task_timer(c1, key, module_id, "2. Durchgang", f"{ex['title']} – 2. Durchgang", f"r2_{ex['id']}")
+        label = "2. Durchgang erledigt" + (f" (geplant {WEEKDAYS_SHORT[day.weekday()]} {day:%d.%m.})" if day else "")
+        done_button(c2, label, bool(load_todos().get(key)), {"key": key, "module_id": module_id}, f"r2done_{ex['id']}")
+    _feedback(module_id, ex, 2)

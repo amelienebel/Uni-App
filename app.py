@@ -513,7 +513,12 @@ elif page == PAGES["week"]:
 elif page == PAGES["module"]:
     module_view.render(cfg, module_id)
 elif page == PAGES["examplan"]:
-    exam_plan_view.render(cfg)
+    if planner.EXAM_PREP_V2:
+        from views import exam_prep_view
+
+        exam_prep_view.render(cfg)
+    else:
+        exam_plan_view.render(cfg)
 elif page == PAGES.get("bulk"):  # Bulk-Upload archiviert (nicht mehr in der Navigation)
     bulk_upload.render(cfg)
 elif page == PAGES["cards"]:

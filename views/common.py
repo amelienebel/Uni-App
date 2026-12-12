@@ -19,7 +19,7 @@ PAGES = {
     "week": ":material/calendar_month: Wochenübersicht",
     "quiz": ":material/quiz: Quiz",
     "cards": ":material/fact_check: Checks" if _V2 else ":material/style: Karteikarten",
-    "examplan": ":material/event_note: Klausur-Lernplan",
+    "examplan": ":material/event_note: Klausurvorbereitung",
     "notes": ":material/sticky_note_2: Notizen",
     # "bulk": ":material/cloud_upload: Bulk-Upload",  archiviert (views/bulk_upload.py bleibt erhalten)
     "settings": ":material/settings: Einstellungen",
@@ -66,6 +66,9 @@ KIND_STYLE = {
     "Wochentraining": ("fitness_center", "green", "Wochentraining"),
     "Quiz": ("quiz", "green", "Quiz"),
     "Klausurvorbereitung": ("history_edu", "red", "Klausur"),
+    "2. Durchgang": ("replay", "orange", "2. Durchgang"),
+    "Altklausur": ("history_edu", "red", "Altklausur"),
+    "Klausur-Extra": ("checklist", "red", "Klausur"),
     "Aufgabe": ("event", "gray", "Termin"),
     "Eigenes": ("person", "gray", "Eigenes"),
     "Wiederholung": ("style", "gray", "Karten"),
@@ -85,7 +88,8 @@ def kind_icon(kind: str) -> str:
 # Gruppen an einem Tag (Reihenfolge) und Priorität 1–3 je Aufgabe (todos.json → _prio)
 GROUPS = [("Upload", ("Upload", "Nacharbeiten", "Nachbereitung", "Vorbereitung")), ("Nacharbeit", ("Nacharbeit",)),
           ("Check 1", ("Check 1", "Vorlesungs-Check")), ("Übungsblatt", ("Übungsblatt",)), ("Check 2", ("Check 2",)),
-          ("Quiz", ("Quiz", "Wochentraining"))]
+          ("Quiz", ("Quiz", "Wochentraining")), ("2. Durchgang", ("2. Durchgang",)),
+          ("Klausur", ("Altklausur", "Klausur-Extra"))]
 
 
 def group_of(t: dict) -> int:
@@ -390,6 +394,9 @@ def open_todo(todo: dict) -> None:
     unit_id = None
     if todo.get("kind") in ("Wochentraining", "Quiz"):
         open_training(module_id)
+        return
+    if len(parts) >= 2 and parts[1] == "prep":  # Altklausur / Zusatz-To-do → Klausurvorbereitung
+        goto("examplan")
         return
     if len(parts) >= 4 and parts[1] == "vl":
         unit_id = f"vl:{parts[2]}"

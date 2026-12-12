@@ -42,6 +42,46 @@ def render(cfg: dict) -> None:
                 review_view.render(cfg)
 
 
+def _calendar(cfg: dict) -> None:
+    """Kalender (Umbau 3, E8): iCloud-Link (nur in den privaten Einstellungen), Wochenmuster, Terminwahl."""
+    from utils import calendar_feed
+
+    settings = load_settings()
+    st.subheader("Kalender")
+    with st.form("calendar_form"):
+        url = st.text_input("Link zum Apple-Kalender (Lernzeiten)", settings.get("calendar_url", ""),
+                            type="password", placeholder="webcal://…")
+        pat = calendar_feed.pattern(settings)
+        cols = st.columns(7)
+        week = [cols[i].text_input(WEEKDAYS[i][:2], pat[i], key=f"studypat_{i}") for i in range(7)]
+        choices = settings.get("event_choices") or {}
+        groups = {}
+        for ev in cfg["app"].get("events", []):
+            if ev.get("choice"):
+                groups.setdefault(ev["choice"], []).append(ev)
+        picks = {}
+        for group, evs in groups.items():
+            opts = [0] + [ev["option"] for ev in evs]
+            labels = {0: "noch offen", **{ev["option"]: f"{ev['title']} · {ev['date'][8:10]}.{ev['date'][5:7]}. "
+                                          f"{ev['start']}–{ev['end']}" for ev in evs}}
+            picks[group] = st.radio(evs[0]["title"].split(" (")[0], opts, index=opts.index(int(choices.get(group, 0))),
+                                    format_func=labels.get, horizontal=True, key=f"evchoice_{group}")
+        if st.form_submit_button("Speichern", type="primary"):
+            settings["calendar_url"] = url.strip()
+            settings["study_times"] = [w.strip() for w in week]
+            settings["event_choices"] = {g: int(v) for g, v in picks.items() if v}
+            save_settings()
+            st.rerun()
+    if settings.get("calendar_url"):
+        if st.button("Kalender testen", icon=":material/sync:"):
+            try:
+                n = len(calendar_feed.parse(calendar_feed.fetch(settings["calendar_url"]), date.today(),
+                                            date.today() + timedelta(days=13)))
+                st.success(f"{n} Lernzeiten in den nächsten 2 Wochen gefunden.")
+            except Exception as exc:  # noqa: BLE001
+                st.error(f"Kalender lädt nicht: {exc.__class__.__name__}")
+
+
 def _general(cfg: dict) -> None:
     settings = load_settings()
     ids = [m["id"] for m in cfg["modules"]]
@@ -69,6 +109,8 @@ def _general(cfg: dict) -> None:
             st.rerun()
 
     # --- Semester -------------------------------------------------------------
+    if planner.EXAM_PREP_V2:
+        _calendar(cfg)
     st.subheader("Semester")
     start, end = semester_dates(cfg)
     with st.form("semester_form"):

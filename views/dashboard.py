@@ -341,6 +341,13 @@ def render(cfg: dict) -> None:
                                  with_kind=name == NEXT_GROUP)
     parked_list(cfg, parked, f"week_{monday.isoformat()}")
 
+    if planner.EXAM_PREP_V2:  # Kalender mit Lernblöcken (offene To-dos der Woche)
+        from views import calendar_view
+
+        open_todos = [t for t in todos if not planner.todo_done(t, modules_data, todo_state)
+                      and t["kind"] not in ("Aufgabe",)]
+        calendar_view.render(cfg, monday, open_todos, now)
+
     st.divider()
     with st.expander("Kapitelstatus aller Module", expanded=False):
         rows = []

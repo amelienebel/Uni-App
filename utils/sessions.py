@@ -758,13 +758,22 @@ def exercise_scope(cfg: dict, module_id: str, data: dict, ex: dict) -> tuple[lis
     return mts, related, {lid: f"VL {lec['nr']}" for lid, lec in held.items()}
 
 
-def map_feedback(cfg: dict, module_id: str, ex: dict) -> int:
+def round_exercise_id(ex: dict, rnd: int = 1) -> str:
+    """Kennung der Rückmeldung in den exercise_flags (2. Durchgang: eigene Kennung, die erste bleibt)."""
+    return ex["id"] if rnd == 1 else f"{ex['id']}#2"
+
+
+def map_feedback(cfg: dict, module_id: str, ex: dict, rnd: int = 1) -> int:
     """Übungsblatt (Aufgaben) und Rückmeldung den Minithemen der zugehörigen und aller früheren Vorlesungen
-    zuordnen: Aufgaben → mastery „exercise_hits“ (zählt als klausurrelevant), Rückmeldung → „exercise_flags“."""
+    zuordnen: Aufgaben → mastery „exercise_hits“ (zählt als klausurrelevant), Rückmeldung → „exercise_flags“.
+    rnd=2: Rückmeldung des 2. Durchgangs (Aufgaben-Zuordnung bleibt die des 1.); „lief gut“ schließt dort offene
+    Schwächen aus dem 1. Durchgang desselben Blatts."""
     data = load_module(module_id)
-    fb = units.exercise_feedback(data, ex["id"])
+    fb = units.exercise_feedback_round(data, ex["id"], rnd)
     sheet = _sheet_text(data, ex)
-    has_fb = units.has_feedback(data, ex["id"])
+    has_fb = units.has_feedback_round(data, ex["id"], rnd)
+    if rnd == 2 and not has_fb:
+        return 0
     if not has_fb and not sheet:
         return 0
     mts, related, names = exercise_scope(cfg, module_id, data, ex)
@@ -780,17 +789,24 @@ def map_feedback(cfg: dict, module_id: str, ex: dict) -> int:
         for nr in sorted(set(task["minitopics"])):
             if 1 <= nr <= len(mts):
                 hits.setdefault(mts[nr - 1]["id"], []).append(task["task"].strip())
-    mastery.set_exercise_hits(data, ex["id"], hits)
+    if rnd == 1:
+        mastery.set_exercise_hits(data, ex["id"], hits)
+    flag_id = round_exercise_id(ex, rnd)
     linked, keep = 0, set()
     for link in result.get("links", []) if has_fb else []:
         for nr in link["minitopics"]:
             if 1 <= nr <= len(mts):
-                mastery.apply_exercise_flag(data, mts[nr - 1], ex["id"], link["kind"], link["text"].strip())
+                mastery.apply_exercise_flag(data, mts[nr - 1], flag_id, link["kind"], link["text"].strip())
                 keep.add((mts[nr - 1]["id"], link["kind"], link["text"].strip()))
                 linked += 1
+                if rnd == 2 and link["kind"] == "gut":  # beim 2. Mal gut → Schwäche aus dem 1. Durchgang erledigt
+                    for f in mastery.entry(data, mts[nr - 1]["id"])["exercise_flags"]:
+                        if f.get("exercise_id") == ex["id"] and f.get("open"):
+                            f["open"] = False
+                            f["closed_by"] = "2. Durchgang"
     for mt_id, e in (data.get("mastery") or {}).items():  # alte Zuordnungen dieses Blatts, die nicht mehr passen
         flags = e.get("exercise_flags") or []
-        e["exercise_flags"] = [f for f in flags if f.get("exercise_id") != ex["id"]
+        e["exercise_flags"] = [f for f in flags if f.get("exercise_id") != flag_id
                                or (mt_id, f.get("kind"), f.get("text")) in keep]
     fb["mapped_at"] = now_iso()
     fb["map_version"] = FEEDBACK_MAP_VERSION
@@ -798,6 +814,14 @@ def map_feedback(cfg: dict, module_id: str, ex: dict) -> int:
     fb["mapped_docs"] = sorted(d["id"] for d in sheet_docs(data, ex))
     save_module(module_id)
     return linked + sum(len(v) for v in hits.values())
+
+
+def needs_second_mapping(data: dict, ex: dict) -> bool:
+    """Rückmeldung des 2. Durchgangs geändert → neu zuordnen."""
+    if not topics.minitopics(data) or not units.has_feedback_round(data, ex["id"], 2):
+        return False
+    fb = (data.get("exercise_feedback2") or {}).get(ex["id"]) or {}
+    return not fb.get("mapped_at") or fb.get("updated_at", "") > fb["mapped_at"]
 
 
 def needs_exercise_mapping(data: dict, ex: dict) -> bool:
@@ -819,13 +843,14 @@ def ensure_feedback_mapped(cfg: dict, module_id: str) -> None:
     data = load_module(module_id)
     _, exs = units.all_units(cfg, get_module(cfg, module_id), data)
     for ex in exs:
-        if not needs_exercise_mapping(data, ex):
-            continue
-        try:
-            map_feedback(cfg, module_id, ex)
-        except ai.AIError:
-            continue
-        data = load_module(module_id)
+        for rnd, needed in ((1, needs_exercise_mapping), (2, needs_second_mapping)):
+            if not needed(data, ex):
+                continue
+            try:
+                map_feedback(cfg, module_id, ex, rnd)
+            except ai.AIError:
+                continue
+            data = load_module(module_id)
 
 
 def exercise_minitopics(cfg: dict, module_id: str, data: dict, ex: dict) -> list[tuple[dict, list[str]]]:

@@ -155,26 +155,28 @@ def _entry_list(cfg: dict, rows: list[dict]) -> None:
     totals: dict[date, int] = {}
     for e in rows:
         totals[e["date"]] = totals.get(e["date"], 0) + int(e["minutes"])
-    with st.expander(f"Alle Einträge ({len(rows)})", icon=":material/list:"):
-        last_day = None
-        for e in rows:
-            if e["date"] != last_day:  # neuer Tag: Überschrift mit Tagessumme
-                last_day = e["date"]
-                st.markdown(f"**{WEEKDAYS[last_day.weekday()]}, {last_day:%d.%m.}** · "
-                            f"{timelog.format_minutes(totals[last_day])}")
-            start = datetime.fromisoformat(e["start"])
-            c1, c2, c3 = st.columns([6, 1, 1], vertical_alignment="center")
-            c1.markdown(f"**{_module_name(cfg, e.get('module_id'))}** · {e.get('title') or e.get('kind')}  \n"
-                        f"<span class='small-muted'>{WEEKDAYS[start.weekday()][:2]} {start:%d.%m.} · "
-                        f"{start:%H:%M} Uhr · {timelog.format_minutes(e['minutes'])}</span>",
-                        unsafe_allow_html=True)
-            with c2.popover("", icon=":material/edit:", help="Dauer ändern"):
-                minutes = st.number_input("Minuten", min_value=1, max_value=720, value=int(e["minutes"]),
-                                          key=f"tmr_min_{e['id']}")
-                st.button("Speichern", key=f"tmr_save_{e['id']}", type="primary", on_click=timelog.update_minutes,
-                          args=(e["id"], minutes))
-            c3.button("", key=f"tmr_del_{e['id']}", icon=":material/delete:", type="tertiary", help="Löschen",
-                      on_click=timelog.delete, args=(e["id"],))
+    st.markdown("**Je Tag**")
+    for day in sorted(totals, reverse=True):  # Tagessumme sichtbar, Einträge des Tages zum Aufklappen
+        with st.expander(f"{WEEKDAYS[day.weekday()]}, {day:%d.%m.} · **{timelog.format_minutes(totals[day])}**",
+                         icon=":material/timer:"):
+            for e in (e for e in rows if e["date"] == day):
+                _entry_row(cfg, e)
+
+
+def _entry_row(cfg: dict, e: dict) -> None:
+    start = datetime.fromisoformat(e["start"])
+    c1, c2, c3 = st.columns([6, 1, 1], vertical_alignment="center")
+    c1.markdown(f"**{_module_name(cfg, e.get('module_id'))}** · {e.get('title') or e.get('kind')}  \n"
+                f"<span class='small-muted'>{WEEKDAYS[start.weekday()][:2]} {start:%d.%m.} · "
+                f"{start:%H:%M} Uhr · {timelog.format_minutes(e['minutes'])}</span>",
+                unsafe_allow_html=True)
+    with c2.popover("", icon=":material/edit:", help="Dauer ändern"):
+        minutes = st.number_input("Minuten", min_value=1, max_value=720, value=int(e["minutes"]),
+                                  key=f"tmr_min_{e['id']}")
+        st.button("Speichern", key=f"tmr_save_{e['id']}", type="primary", on_click=timelog.update_minutes,
+                  args=(e["id"], minutes))
+    c3.button("", key=f"tmr_del_{e['id']}", icon=":material/delete:", type="tertiary", help="Löschen",
+              on_click=timelog.delete, args=(e["id"],))
 
 
 def render(cfg: dict) -> None:

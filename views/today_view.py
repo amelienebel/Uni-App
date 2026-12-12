@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import streamlit as st
 
-from utils import exam_plan, notify, planner
+from utils import exam_plan, notify, planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
@@ -88,7 +88,8 @@ def render(cfg: dict) -> None:
     new_min = int(load_settings()["learning"].get("new_per_day", sr.DEFAULT_NEW_PER_DAY))
     card_plan = {mid: sr.daily_plan(d["cards"], days_until_exam(mid), new_min) for mid, d in modules_data.items()}
     due_cards = {mid: p["reviews"] + p["new"] for mid, p in card_plan.items()}
-    c1, c2, _ = st.container(key="kpis").columns(3)
+    c1, c2, c3 = st.container(key="kpis").columns(3)
+    c3.metric("Heute gelernt", timelog.format_minutes(timelog.day_totals(now, now).get(now, 0)))
     c1.metric("Offene To-dos", len(open_todos),
               help="Überfällig und heute fällig")
     if planner.LEARNING_V2:

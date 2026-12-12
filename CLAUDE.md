@@ -229,6 +229,8 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   jedem Termin auf Heute). `common.task_timer`: beschrifteter Start/Stopp-Knopf auf Vorlesungsseite (Upload, solange
   offen, sonst Nacharbeit) und Übungsseite (Schlüssel = To-do-Schlüssel). Sessions (Check/Wochentraining, später Quiz):
   `session_ui.open_session` startet den Timer `session:<id>`, Pause/Fertig/Ende stoppt ihn (`timelog.stop_if`).
+- Tagessummen gut sichtbar: Wochenübersicht in der Tagesüberschrift („· gelernt 2 h 10 min“), Heute Kennzahl
+  „Heute gelernt“, Lernzeit-Seite „Je Tag“ = ein Aufklapper je Tag mit Summe im Titel (Einträge darin, `_entry_row`).
 - **E3 (fertig):** `planner.QUIZ_REPLACES_CHECKS = True`: je Vorlesung nur noch EIN To-do „Vorlesung X nacharbeiten
   (inkl. Upload)“ (Art Nacharbeit, fällig Termin + 2 Tage, `NACHARBEIT_DAYS`; Schlüssel `…:nacharbeit`, bei
   `legacy_lectures`/`single_check` `…:nachbereitet` – `planner.nacharbeit_field`); Öffnen führt zum Upload-Reiter,

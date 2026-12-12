@@ -144,7 +144,11 @@ def test_time_page_and_task_pages_open():
     at.session_state["nav"] = PAGES["time"]
     at.run(timeout=120)
     assert not at.exception, [e.message for e in at.exception]
+    assert any("1 h 15 min" in e.label for e in at.expander)  # Tagessumme sichtbar ohne Aufklappen
     at.session_state["nav"] = PAGES["week"]
     at.run(timeout=120)
     assert not at.exception, [e.message for e in at.exception]
-    assert any("Gelernt: 1 h 15 min" in c.value for c in at.caption)
+    assert any("gelernt 1 h 15 min" in m.value for m in at.markdown)
+    at.session_state["nav"] = PAGES["today"]
+    at.run(timeout=120)
+    assert any(m.label == "Heute gelernt" and m.value == "1 h 15 min" for m in at.metric)

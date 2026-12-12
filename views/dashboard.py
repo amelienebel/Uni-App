@@ -331,14 +331,14 @@ def render(cfg: dict) -> None:
             day_todos = [t for t in todos if _placement(t, monday)[0] == day]
             if not day_todos and not learned.get(day):
                 continue
-            st.markdown(f"#### {WEEKDAYS[day.weekday()]}, {day:%d.%m.}")
+            spent = f" <span class='small-muted'>· gelernt {timelog.format_minutes(learned[day])}</span>" \
+                if learned.get(day) else ""
+            st.markdown(f"#### {WEEKDAYS[day.weekday()]}, {day:%d.%m.}{spent}", unsafe_allow_html=True)
             for name, items in grouped(day_todos):
                 group_header(name, len(items))
                 for t in items:
                     _todo_widget(t, cfg, modules_data, todo_state, monday, now, place="list", compact=False,
                                  with_kind=name == NEXT_GROUP)
-            if learned.get(day):
-                st.caption(f":material/timer: Gelernt: {timelog.format_minutes(learned[day])}")
     parked_list(cfg, parked, f"week_{monday.isoformat()}")
 
     st.divider()

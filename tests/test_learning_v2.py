@@ -651,7 +651,7 @@ def test_priority_and_grouping():
     assert common.prio_of("c") == 1
     groups = common.grouped(todos)
     # Vorgenommenes (mit Priorität) steht oben, der Rest darunter nach Kategorie
-    assert [g for g, _ in groups] == ["Als Nächstes", "Upload", "Übungsblatt", "Wochentraining", "Sonstiges"]
+    assert [g for g, _ in groups] == ["Als Nächstes", "Upload", "Übungsblatt", "Quiz", "Sonstiges"]
     assert [t["key"] for t in groups[0][1]] == ["c"] and [t["key"] for t in groups[1][1]] == ["d"]
     common._set_prio("a", 3)
     common._set_prio("a", 2)  # direkt umstellen, ohne Umweg über „keine“
@@ -689,11 +689,12 @@ def test_move_lecture_to_other_module(monkeypatch):
 
 
 def test_legacy_lecture_checks_and_nacharbeit_optional(monkeypatch):
-    from utils import ai, storage, topics
+    from utils import ai, planner, storage, topics
     from utils.config import get_module
     from views import progress
     from views.common import PAGES
 
+    monkeypatch.setattr(planner, "QUIZ_REPLACES_CHECKS", False)  # altes System mit Checks
     cfg, data, lec, lecs, exs = _setup()
     monkeypatch.setattr(ai, "complete_json", _fake_topics)
     monkeypatch.setattr(ai, "complete", lambda *a, **k: "Profil")
@@ -997,3 +998,113 @@ def test_todos_reload_and_merge_history():
     assert storage.merge_todos(old)["done"] == 1
     state = storage.load_todos()
     assert state["c"] and not state.get("d") and state["_parked"] == {"e": "2026-11-30"} and state["b"]
+
+
+# ---------------------------------------------------------------------------
+# Umbau 3, Etappe 4: Quiz, Punkte, Tagesziel
+# ---------------------------------------------------------------------------
+
+def test_points_from_history_and_task():
+    from utils import mastery
+
+    data = {"mastery": {}}
+    mt = {"id": "m1"}
+    assert mastery.points(data, mt) == 0 and mastery.status(data, mt) == "neu"
+    e = mastery.entry(data, "m1")
+    e["asked"] = 1
+    e["history"] = [{"date": "2026-12-01", "correct": True, "self": "mittel", "hints": 0}]
+    assert mastery.points(data, mt) == 0 and mastery.status(data, mt) == "unsicher"
+    e["history"].append({"date": "2026-12-02", "correct": True, "self": "einfach", "hints": 0})
+    e["history"].append({"date": "2026-12-03", "correct": True, "self": "einfach", "hints": 1})  # Tipp → zählt nicht
+    assert mastery.points(data, mt) == 1 and mastery.status(data, mt) == "wird sicher"
+    e["nacharbeit"] = {"rating": "sicher", "open": False}  # „Sicher“ in einer Aufgabe = 1 Punkt
+    assert mastery.points(data, mt) == 2
+    e["history"].append({"date": "2026-12-04", "correct": True, "self": "einfach", "hints": 0})
+    assert mastery.points(data, mt) == 3 and mastery.status(data, mt) == "sicher"
+    e["history"].append({"date": "2026-12-05", "correct": True, "self": "einfach", "hints": 0})
+    e["history"].append({"date": "2026-12-06", "correct": False, "self": "schwer", "hints": 0})
+    assert mastery.points(data, mt) == 2  # höchstens 3, falsch zieht einen ab
+    e["history"].append({"date": "2026-12-06", "correct": True, "self": "einfach", "hints": 0, "source": "training"})
+    e["history"][-2]["source"] = "check"
+    assert mastery.answered_on(data, date(2026, 12, 6)) == 1  # nur Quiz zählt fürs Tagesziel
+
+
+def test_plan_quiz_order_and_weights():
+    from utils import mastery, sessions
+
+    lec = {"id": "vl:1"}
+    mts = [{"id": f"m{i}", "title": f"MT {i}", "importance": "normal"} for i in range(6)]
+    data = {"topics": {"vl:1": {"topics": [{"id": "t", "title": "T", "minitopics": mts}]}}, "mastery": {}}
+    day = date(2026, 12, 10)
+    for i in (0, 1, 2):
+        e = mastery.entry(data, f"m{i}")
+        e["asked"] = 1
+        e["fsrs"]["due"] = "2026-12-09"
+    mastery.entry(data, "m0")["history"] = [{"date": "2026-12-08", "correct": False, "self": "schwer"}]  # Problem
+    mastery.entry(data, "m1")["history"] = [{"date": "2026-12-08", "correct": True, "self": "einfach"}] * 3  # sicher
+    mastery.entry(data, "m2")["history"] = [{"date": "2026-12-10", "correct": True, "self": "mittel"}]  # heute schon
+    data["focus"] = {"m5": {"level": "raus", "by": "user"}, "m4": {"level": "altklausur", "by": "user"}}
+    slots = sessions.plan_quiz(data, [lec], 5, {}, day=day, days_left=60)
+    ids = [s["mt"]["id"] for s in slots]
+    assert ids[0] == "m0"  # Problem zuerst
+    assert "m5" not in ids  # „raus“ wird nie gefragt
+    assert ids.index("m4") < ids.index("m3")  # Altklausur vor nur Vorlesung
+    assert "m2" not in ids[:3]  # heute schon gefragt → erst ganz am Ende
+
+
+def test_quiz_page_goal_and_session(monkeypatch):
+    from utils import ai, mastery, sessions, storage, topics
+    from views.common import PAGES
+
+    cfg, data, lec, lecs, _ = _setup()
+    monkeypatch.setattr(ai, "is_available", lambda: True)
+    monkeypatch.setattr(ai, "complete_json", _fake_topics)
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: "Stilprofil")
+    topics.create_topics(cfg, "invfin", lec, lecs)
+    monkeypatch.setattr(ai, "complete_json", _fake_questions)
+    session = sessions.start_training(cfg, "invfin", 5, {})
+    assert session["label"].startswith("Quiz ") and session["kind"] == "training" and len(session["items"]) == 3
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.session_state["nav"] = PAGES["quiz"]
+    at.session_state["tr_module"] = "invfin"
+    _run(at)
+    assert any(m.label == "Heute" and m.value == "0/5" for m in at.metric)
+    assert not any("Checks" in b.label for b in at.sidebar.button)  # Seite Checks nicht mehr in der Navigation
+    at.button(key="tr_resume").click()
+    _run(at)
+    sid = session["id"]
+    data = at.session_state["_module_invfin"]
+    q = sessions.question(data, session["items"][0]["question_id"])
+    if q["type"] == "sc":
+        at.radio[0].set_value(q["correct_indices"][0])
+    else:
+        for i in q["correct_indices"]:
+            at.checkbox(key=f"v2_{sid}_0_mc_{i}").check()
+    at.button(key=f"v2_{sid}_0_check").click()
+    _run(at)
+    at.button(key=f"sg_einfach_v2_{sid}_0").click()
+    _run(at)
+    data = at.session_state["_module_invfin"]
+    assert mastery.answered_on(data, storage.today()) == 1
+    mt = topics.find_minitopic(data, session["items"][0]["minitopic_id"])
+    assert mastery.points(data, mt) == 1
+    at.button(key="v2_pause").click()
+    _run(at)
+    at.session_state["nav"] = PAGES["today"]
+    _run(at)
+    assert at.button(key="quizgoal_invfin").label == "I&F 1/5"
+
+
+def test_module_steps_without_checks():
+    from utils import storage, units
+    from utils.config import get_module, load_config
+    from views import progress
+
+    cfg = load_config()
+    module = get_module(cfg, "mathe")
+    data = storage.load_module("mathe")
+    lecs, exs = units.all_units(cfg, module, data)
+    lec = next(x for x in lecs if x["date"] == date(2026, 11, 2))
+    steps = progress.lecture_steps(cfg, module, data, lec, exs, {})
+    assert [s[0] for s in steps] == ["Nacharbeit", "Übungsblatt"]
+    assert steps[0][2] == ("lecture", "nachbereitet")  # Upload noch offen → Upload-Reiter

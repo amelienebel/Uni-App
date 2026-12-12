@@ -36,7 +36,7 @@ SESSION_TIMER = "session:"
 def _session_kind(session: dict) -> str:
     if session.get("kind") == "check":
         return f"Check {session.get('part') or 1}"
-    return "Wochentraining"
+    return "Quiz"
 
 
 def open_session(module_id: str, session_id: str) -> None:
@@ -185,7 +185,7 @@ def _summary(cfg: dict, module_id: str, session: dict) -> None:
         st.progress(asked / total if total else 0.0, text=f"Abdeckung {what}: {asked} von {total} Minithemen")
         rest = [m for m in mts if not mastery.covered(data, m)]
         if rest:
-            st.caption("Kommen im nächsten Wochentraining dran: " + ", ".join(m["title"] for m in rest))
+            st.caption("Kommen im nächsten Quiz dran: " + ", ".join(m["title"] for m in rest))
     st.button("Fertig", key="v2_done", type="primary", icon=":material/check:", on_click=close, width="stretch")
 
 

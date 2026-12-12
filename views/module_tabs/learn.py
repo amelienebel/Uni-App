@@ -107,7 +107,7 @@ def _weak_tab(cfg: dict, module_id: str, data: dict) -> None:
 
 def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
     """Reiter „Wissensstand“: Abdeckung und Wissensstand je Vorlesung und Thema, Start Wochentraining, Altklausuren."""
-    from utils import mastery, sessions, topics
+    from utils import mastery, planner, sessions, topics
     from views import progress
     from views.common import open_training, open_unit
 
@@ -116,10 +116,15 @@ def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
     held = [lec for lec in lecs if lec["date"] <= today() and not lec["is_break"]]
     stats = progress.module_stats(data, {lec["id"] for lec in held})
     c1, c2 = st.columns([3, 1], vertical_alignment="center")
-    c1.progress(stats["asked"] / stats["total"] if stats["total"] else 0.0,
-                text=f"{stats['asked']} von {stats['total']} Minithemen abgefragt · {stats['counts']['sicher']} sicher")
-    c2.button("Wochentraining", key=f"ws_train_{module_id}", type="primary", icon=":material/fitness_center:",
-              width="stretch", on_click=open_training, args=(module_id,))
+    if planner.QUIZ_REPLACES_CHECKS:
+        c1.progress(stats["counts"]["sicher"] / stats["total"] if stats["total"] else 0.0,
+                    text=f"{stats['counts']['sicher']} von {stats['total']} Minithemen sicher · "
+                    f"{stats['asked']} schon gefragt")
+    else:
+        c1.progress(stats["asked"] / stats["total"] if stats["total"] else 0.0,
+                    text=f"{stats['asked']} von {stats['total']} Minithemen abgefragt · {stats['counts']['sicher']} sicher")
+    c2.button("Quiz" if planner.QUIZ_REPLACES_CHECKS else "Wochentraining", key=f"ws_train_{module_id}",
+              type="primary", icon=":material/quiz:", width="stretch", on_click=open_training, args=(module_id,))
     progress.render_status(data, {lec["id"] for lec in held})
     for lec in reversed(held):
         mts = topics.minitopics(data, lec["id"])
@@ -133,6 +138,8 @@ def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
                 st.markdown(progress.chips_html(data, active), unsafe_allow_html=True)
             if not entry:
                 st.button("Upload", key=f"ws_open_{lec['id']}", on_click=open_unit, args=(module_id, lec["id"]))
+            elif planner.QUIZ_REPLACES_CHECKS:
+                pass
             elif not sessions.is_legacy(data, lec["id"]) and not sessions.check_done(data, lec["id"]):
                 st.caption("Check 1 noch offen")
             elif not sessions.is_legacy(data, lec["id"]) and sessions.halves(data, lec["id"])[1] \

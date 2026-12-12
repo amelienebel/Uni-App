@@ -329,6 +329,78 @@ def plan_training(data: dict, held: list[dict], n: int, settings: dict, day: dat
 # Session anlegen
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Umbau 3: Quiz (ersetzt Checks und Wochentraining)
+# ---------------------------------------------------------------------------
+
+NEW_SHARE = 0.4  # Anteil neuer (noch nie gefragter) Minithemen je Quiz – mehr, wenn sonst bis zur Klausur nicht alle drankommen
+
+
+def quiz_weight(data: dict, mt: dict) -> float:
+    """Gewicht eines Minithemas (Fokus). 0 = nicht abfragen. Etappe 5 ersetzt das durch den Fokus aus der Analyse."""
+    from utils import focus
+
+    return focus.weight(data, mt)
+
+
+def plan_quiz(data: dict, lecs: list[dict], n: int, settings: dict, day: date | None = None,
+              days_left: int | None = None) -> list[dict]:
+    """Fragen fürs Quiz: alle Minithemen der Vorlesungen mit abgeschlossenem Upload (ohne KI).
+    Reihenfolge: Blatt „lief schlecht“ → Probleme (fällig) → neue Minithemen (so viele, dass bis zur Klausur alle
+    drankommen) → fällige Wiederholung → noch nicht sicher (wenig Punkte, lange nicht gefragt) → Rest.
+    Gewichtet nach Fokus; was heute schon dran war, nur wenn nichts anderes übrig ist."""
+    day = day or today()
+    order = {lec["id"]: i for i, lec in enumerate(lecs)}
+    mts = [m for m in topics.minitopics(data) if m["lecture_id"] in order and quiz_weight(data, m) > 0]
+    fresh = [m for m in mts if not mastery.asked_on(data, m, day)]
+    w = {m["id"]: quiz_weight(data, m) for m in mts}
+    pts = {m["id"]: mastery.points(data, m) for m in mts}
+    chosen: list[dict] = []
+    ids: set[str] = set()
+
+    def take(items: list[dict], limit: int) -> None:
+        for m in items:
+            if len(chosen) >= limit:
+                return
+            if m["id"] not in ids:
+                ids.add(m["id"])
+                chosen.append(m)
+
+    new = sorted([m for m in fresh if not mastery.covered(data, m)],
+                 key=lambda m: (-w[m["id"]], order[m["lecture_id"]], -pts[m["id"]]))
+    quiz_days = max(1, (days_left if days_left is not None else 30) - 2)  # die letzten Tage nur Wiederholung
+    new_quota = min(n, max(round(n * NEW_SHARE), -(-len(new) // quiz_days)))
+    take(sorted([m for m in fresh if mastery.open_flag_kind(data, m) == "schlecht"], key=lambda m: -w[m["id"]]), n)
+    take(sorted([m for m in fresh if mastery.is_problem(data, m) and mastery.is_due(data, m, day)],
+                key=lambda m: (-w[m["id"]], pts[m["id"]])), n)
+    take(new, len(chosen) + new_quota)
+    take(sorted([m for m in fresh if mastery.is_due(data, m, day) and pts[m["id"]] < mastery.POINTS_SURE],
+                key=lambda m: (-w[m["id"]], pts[m["id"]])), n)
+    take(sorted([m for m in fresh if mastery.covered(data, m) and pts[m["id"]] < mastery.POINTS_SURE],
+                key=lambda m: (-w[m["id"]] * (mastery.POINTS_SURE - pts[m["id"]]), mastery.last_asked(data, m))), n)
+    take(new, n)
+    take(sorted([m for m in fresh if mastery.is_due(data, m, day)], key=lambda m: -w[m["id"]]), n)
+    take(sorted(fresh, key=lambda m: (mastery.last_asked(data, m), -w[m["id"]])), n)
+    take(sorted(mts, key=lambda m: (pts[m["id"]], -w[m["id"]])), n)  # nur noch heute Gefragtes übrig
+    result: list[dict] = []  # nicht mehr als zwei Fragen derselben Vorlesung hintereinander
+    pool = list(chosen)
+    while pool:
+        pick = next((m for m in pool if len(result) < 2 or not (result[-1]["lecture_id"] == result[-2]["lecture_id"]
+                                                                  == m["lecture_id"])), pool[0])
+        pool.remove(pick)
+        result.append(pick)
+    slots = []
+    for mt in result:
+        level = mastery.current_level(data, mt)
+        slots.append({"mt": mt, "level": level, "type": qb.question_type(mt, level, settings)})
+    return slots
+
+
+def quiz_lectures(cfg: dict, module_id: str, data: dict) -> list[dict]:
+    """Vorlesungen, deren Minithemen ins Quiz gehören: alle mit abgeschlossenem Upload (Minithemen vorhanden)."""
+    return [lec for lec in lectures(cfg, module_id, data) if topics.minitopics(data, lec["id"])]
+
+
 def new_questions_needed(data: dict, slots: list[dict], settings: dict) -> int:
     session_no = qb.session_counter(data) + 1
     taken: set[str] = set()
@@ -452,6 +524,13 @@ def start_training(cfg: dict, module_id: str, n: int, settings: dict, progress=N
     ensure_feedback_mapped(cfg, module_id)
     ensure_nacharbeit_mapped(cfg, module_id)
     data = load_module(module_id)
+    if planner.QUIZ_REPLACES_CHECKS:
+        slots = plan_quiz(data, quiz_lectures(cfg, module_id, data), n, settings,
+                          days_left=days_until_exam(module_id))
+        if not slots:
+            raise ai.AIError("Noch keine Minithemen – erst den Upload einer Vorlesung abschließen.")
+        return build(cfg, module_id, "training", slots, {**settings, "n": n},
+                     f"Quiz {next_training_number(data)} {get_module(cfg, module_id)['short']}", progress=progress)
     slots = plan_training(data, held, n, settings)
     if not slots:
         raise ai.AIError("Noch keine Minithemen für die bisherigen Vorlesungen – erst den Upload abschließen oder die "

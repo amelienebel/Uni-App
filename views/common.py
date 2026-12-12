@@ -17,8 +17,8 @@ _V2 = planner.LEARNING_V2
 PAGES = {
     "today": ":material/today: Heute",
     "week": ":material/calendar_month: Wochenübersicht",
+    "quiz": ":material/quiz: Quiz",
     "cards": ":material/fact_check: Checks" if _V2 else ":material/style: Karteikarten",
-    "quiz": ":material/fitness_center: Wochentraining" if _V2 else ":material/quiz: Quiz",
     "examplan": ":material/event_note: Klausur-Lernplan",
     "notes": ":material/sticky_note_2: Notizen",
     # "bulk": ":material/cloud_upload: Bulk-Upload",  archiviert (views/bulk_upload.py bleibt erhalten)
@@ -40,11 +40,13 @@ LECTURE_TAB = {"files": ":material/folder_open: Dateien", "vorbereitet": ":mater
 def lecture_tabs() -> list[str]:
     hidden = {"vorbereitet"} if not planner.PREP_ENABLED else set()
     hidden |= {"learn"} if planner.LEARNING_V2 else {"check", "nacharbeit"}
+    if planner.QUIZ_REPLACES_CHECKS:
+        hidden.add("check")
     return [t for k, t in LECTURE_TAB.items() if k not in hidden]
 
 
 def open_training(module_id: str) -> None:
-    """Callback: Wochentraining-Seite mit diesem Modul öffnen."""
+    """Callback: Quiz-Seite (früher Wochentraining) mit diesem Modul öffnen."""
     st.session_state["tr_module"] = module_id
     st.session_state["nav"] = PAGES["quiz"]
 
@@ -61,6 +63,7 @@ KIND_STYLE = {
     "Vorlesungs-Check": ("fact_check", "violet", "Check"),
     "Übungsblatt": ("assignment", "orange", "Übungsblatt"),
     "Wochentraining": ("fitness_center", "green", "Wochentraining"),
+    "Quiz": ("quiz", "green", "Quiz"),
     "Klausurvorbereitung": ("history_edu", "red", "Klausur"),
     "Aufgabe": ("event", "gray", "Termin"),
     "Eigenes": ("person", "gray", "Eigenes"),
@@ -81,7 +84,7 @@ def kind_icon(kind: str) -> str:
 # Gruppen an einem Tag (Reihenfolge) und Priorität 1–3 je Aufgabe (todos.json → _prio)
 GROUPS = [("Upload", ("Upload", "Nacharbeiten", "Nachbereitung", "Vorbereitung")), ("Nacharbeit", ("Nacharbeit",)),
           ("Check 1", ("Check 1", "Vorlesungs-Check")), ("Übungsblatt", ("Übungsblatt",)), ("Check 2", ("Check 2",)),
-          ("Wochentraining", ("Wochentraining",))]
+          ("Quiz", ("Quiz", "Wochentraining"))]
 
 
 def group_of(t: dict) -> int:
@@ -384,7 +387,7 @@ def open_todo(todo: dict) -> None:
             open_unit(module_id, None)
         return
     unit_id = None
-    if todo.get("kind") == "Wochentraining":
+    if todo.get("kind") in ("Wochentraining", "Quiz"):
         open_training(module_id)
         return
     if len(parts) >= 4 and parts[1] == "vl":

@@ -238,6 +238,19 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   mit monkeypatch). Übungsblatt-Fristen ab der Woche der zugehörigen Vorlesung (`config.json` → `deadlines.sheet_due`
   `{weekday, weeks}`, VWL `tutorial_due`; `planner.sheet_due_rule`): Mathe Di Folgewoche, ExRW Do, I&F Mi Folgewoche,
   VWL Übung Sa, VWL Tutorium Mo Folgewoche, Statistik Di nach der Do-Vorlesung. Blätter ohne Vorlesung: alte Frist.
+- **E4 (fertig):** Seite „Quiz“ (`PAGES["quiz"]`, `training_center._render_quiz`) ersetzt Checks und Wochentraining;
+  Seite Checks nicht mehr in der Navigation (Code/Daten bleiben, Key `cards` bleibt), Reiter „Checks“ der Vorlesung
+  ausgeblendet. Quiz = Session `kind: "training"`, Label „Quiz n Modul“, 5/10/15 Fragen, Auswahl
+  `sessions.plan_quiz` (ohne KI): alle Minithemen der Vorlesungen mit Minithemen (`quiz_lectures`, ab Upload),
+  Reihenfolge Blatt „schlecht“ → Probleme (fällig) → neue (Quote `NEW_SHARE` 0,4, mehr wenn sonst bis zur Klausur
+  nicht alle drankommen) → fällige Wiederholung → nicht sicher (Gewicht × fehlende Punkte, lange nicht gefragt) → Rest;
+  heute schon Gefragtes nur zuletzt; Gewicht `utils/focus.py` (Altklausur 3 / Blatt 2 / Vorlesung 1 / raus 0;
+  Etappe 5 ergänzt Analyse). **Punkte** (`mastery.points`, aus dem Verlauf berechnet, `POINTS_MODE`): „einfach“ +
+  richtig + ohne Tipp = +1, falsch = −1, max. 3 = sicher; Nacharbeit „sicher“ oder Blatt „lief gut“ = 1 Punkt vorab;
+  alte Antworten aus Checks/Wochentraining zählen mit. Status: neu / unsicher (0) / wird sicher (1–2) / sicher (3),
+  Legende `STATUS_LABELS`, Chips zeigen „x/3 Punkte“. **Tagesziel** `mastery.answered_on` (Quiz-Antworten heute,
+  `DAILY_GOAL` 5): Zähler auf Quiz-Seite, Heute („Quiz heute“, Knöpfe je Modul) und in der Seitenleiste. Modul-Ablauf:
+  nur noch Pillen „Nacharbeit“ · „Übungsblatt“. Timer-Art der Sessions „Quiz“ (Gruppe „Quiz“ in `common.GROUPS`).
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 

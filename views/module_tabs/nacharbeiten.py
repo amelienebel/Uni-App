@@ -138,12 +138,14 @@ def topic_tree(module_id: str, data: dict, lec: dict, editable: bool = True) -> 
             for m in mts:
                 mt = {**m, "lecture_id": lec["id"], "topic": t["title"]}
                 status = mastery.status(data, mt) if not m.get("excluded") else "ausgeschlossen"
+                shown = (f"{mastery.points(data, mt)}/{mastery.POINTS_SURE} Punkte" if mastery.POINTS_MODE
+                         and not m.get("excluded") else status)
                 c1, c2 = st.columns([6, 2], vertical_alignment="center")
                 color = mastery.STATUS_COLORS.get(status, "#9AA3AF")
                 meta = topics.KINDS.get(m.get("kind"), "") + (" · wichtig" if m.get("importance") == "hoch" else "")
                 c1.markdown(f"<span class='mt-dot' style='background:{color}'></span>"
                             f"{'<s>' if m.get('excluded') else ''}{m['title']}{'</s>' if m.get('excluded') else ''}"
-                            f" <span class='small-muted'>{meta} · {status}</span>", unsafe_allow_html=True)
+                            f" <span class='small-muted'>{meta} · {shown}</span>", unsafe_allow_html=True)
                 if editable:
                     key = f"mtinc_{m['id']}"
                     st.session_state[key] = not m.get("excluded")
@@ -446,6 +448,6 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
             for mt in groups[None]:
                 st.markdown(f"<span class='mt-dot' style='background:#9AA3AF'></span>{mt['title']}",
                             unsafe_allow_html=True)
-    if done or nacharbeit.has_summary(data, lec["id"]):
+    if (done or nacharbeit.has_summary(data, lec["id"])) and not planner.QUIZ_REPLACES_CHECKS:
         st.button("Weiter zu Check 1", key=f"tock1_{lec['id']}", type="primary", icon=":material/fact_check:",
                   width="stretch", on_click=_goto_tab, args=(lec["id"], "check"))

@@ -7,13 +7,13 @@ from datetime import timedelta
 
 import streamlit as st
 
-from utils import exam_plan, notify, planner, timelog
+from utils import exam_plan, mastery, notify, planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, semester_dates, today)
 from views import cards_center
-from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
+from views.common import open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
 
 
 def _safe(text: str) -> str:
@@ -121,6 +121,18 @@ def render(cfg: dict) -> None:
                 timer_button(c3, {"key": f"termin:{module['id']}:{now.isoformat()}:{ev.get('start', '')}",
                                   "module_id": module["id"], "kind": "Vorlesungen",
                                   "short": f"{ev.get('type', 'Vorlesung')} {module['short']}"}, f"ev_{i}")
+
+        # --- Quiz: Tagesziel je Modul (kein Rückstand) -------------------------------
+        if planner.QUIZ_REPLACES_CHECKS:
+            st.subheader(":material/quiz: Quiz heute")
+            with st.container(horizontal=True, gap="small", key="quizgoals"):
+                for module in cfg["modules"]:
+                    n = mastery.answered_on(modules_data[module["id"]], now)
+                    reached = n >= mastery.DAILY_GOAL
+                    st.button(f"{module['short']} {n}/{mastery.DAILY_GOAL}", key=f"quizgoal_{module['id']}",
+                              icon=":material/check_circle:" if reached else micon(module),
+                              type="primary" if reached else "secondary", on_click=open_training,
+                              args=(module["id"],))
 
         # --- To-dos ----------------------------------------------------------------
         h1, h2 = st.columns([3, 2], vertical_alignment="bottom")

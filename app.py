@@ -17,7 +17,7 @@ from utils import ai, cloud_sync, storage  # noqa: E402  (set_page_config muss z
 from utils.config import WEEKDAYS, get_module, get_secret, load_config, module_ids, module_label  # noqa: E402
 from views import (bulk_upload, cards_center, check_center, dashboard, exam_plan_view, module_view,  # noqa: E402
                    notes_view, quiz_center, session_ui, settings_view, time_view, today_view, training_center)
-from utils import migration, planner  # noqa: E402
+from utils import mastery, migration, planner  # noqa: E402
 from views.common import NAV_PAGES, PAGES, back_button, goto, micon, open_unit, track_history  # noqa: E402
 from utils import timelog, upload_debug  # noqa: E402
 from datetime import datetime  # noqa: E402
@@ -430,7 +430,7 @@ def sidebar() -> None:
     st.caption(f"{cfg['app'].get('semester_label', '')} · {WEEKDAYS[storage.today().weekday()]}, {storage.today():%d.%m.%Y}")
     # Hauptnavigation: ganze Zeile antippbar (keine Radio-Kreise)
     for key, label in PAGES.items():
-        if key == "module":
+        if key == "module" or (key == "cards" and planner.QUIZ_REPLACES_CHECKS):  # Checks: nur noch im Archiv
             continue
         icon, _, text = label.partition(": ")
         st.button(text, key=f"navpage_{key}", icon=icon + ":", width="stretch",
@@ -449,7 +449,10 @@ def sidebar() -> None:
     st.markdown("<div class='small-muted' style='margin:0.4rem 0 0.2rem 0'>Module</div>", unsafe_allow_html=True)
     for mid in ids:
         active = page == PAGES["module"] and mid == module_id
-        st.button(module_label(cfg, mid, short=True), key=f"navmod_{mid}", type="primary" if active else "tertiary",
+        label = module_label(cfg, mid, short=True)
+        if planner.QUIZ_REPLACES_CHECKS:  # Tagesziel Quiz, z. B. „3/5“
+            label += f" · {mastery.answered_on(storage.load_module(mid), storage.today())}/{mastery.DAILY_GOAL}"
+        st.button(label, key=f"navmod_{mid}", type="primary" if active else "tertiary",
                   width="stretch", on_click=open_unit, args=(mid, None), icon=micon(get_module(cfg, mid)))
 
     st.divider()

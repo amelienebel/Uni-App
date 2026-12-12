@@ -56,6 +56,26 @@ def lecture_steps(cfg: dict, module: dict, data: dict, lec: dict, exs: list[dict
     def key(field: str) -> bool:
         return bool(state.get(lkey(field)))
 
+    if planner.QUIZ_REPLACES_CHECKS:  # Umbau 3: Nacharbeit (inkl. Upload) · Übungsblatt
+        field = planner.nacharbeit_field(data, lec)
+        upload_open = not key("nachbereitet")
+        steps = [("Nacharbeit", status(key(field), lec["date"] + timedelta(days=planner.NACHARBEIT_DAYS),
+                                       todo_key=lkey(field)),
+                  ("lecture", "nachbereitet" if upload_open else "nacharbeit"))]
+        keys = {"Nacharbeit": [lkey(field)]}
+        sheet = planner.lecture_sheet(module, lec, schedule, breaks)
+        ex = next((e for e in exs if sheet and e.get("index") == sheet["index"]), None)
+        if ex:
+            sheets = [e for e in exs if e.get("index") == ex["index"]]
+            undone = [e["plan_key"] for e in sheets if not state.get(e["plan_key"])]
+            parked = bool(undone) and all(planner.is_parked(state, k) for k in undone)
+            keys["Übungsblatt"] = undone
+            steps.append(("Übungsblatt", status(not undone, planner.exercise_due(module, ex, schedule, breaks),
+                                                todo_key=undone[0] if parked else None),
+                          ("exercise", next((e["id"] for e in sheets if not state.get(e["plan_key"])), ex["id"]))))
+        if with_keys:
+            return [(name, st_, target, keys.get(name, [])) for name, st_, target in steps]
+        return steps
     legacy = sessions.is_legacy(data, lec["id"])
     whole = sessions.single_check(data, lec["id"])
     keys = {"Upload": [lkey("nachbereitet")], "Nacharbeit": [lkey("nacharbeit")], "Check 1": [lkey("check")],
@@ -155,8 +175,9 @@ def chips_html(data: dict, mts: list[dict], limit: int | None = None) -> str:
         s = mastery.status(data, mt)
         color = mastery.STATUS_COLORS[s]
         ex = mastery.in_exercise(data, mt)  # kam im Übungsblatt dran → Symbol
+        label = f"{mastery.points(data, mt)}/{mastery.POINTS_SURE} Punkte" if mastery.POINTS_MODE else s
         out.append(f"<span class='mt-chip' style='border-color:{color};background:{color}1f' "
-                   f"title='{html.escape(s)}{' · im Übungsblatt' if ex else ''}'>"
+                   f"title='{html.escape(label)}{' · im Übungsblatt' if ex else ''}'>"
                    + ("<span class='material-symbols-rounded mt-ex'>assignment</span>" if ex else "")
                    + f"{html.escape(mt['title'])}</span>")
     return "<div class='mt-chips'>" + "".join(out) + "</div>"
@@ -164,7 +185,8 @@ def chips_html(data: dict, mts: list[dict], limit: int | None = None) -> str:
 
 def legend_html() -> str:
     return "<div class='mt-legend'>" + "".join(
-        f"<span><i style='background:{c}'></i>{html.escape(s)}</span>" for s, c in mastery.STATUS_COLORS.items()) \
+        f"<span><i style='background:{c}'></i>{html.escape(mastery.STATUS_LABELS[s] if mastery.POINTS_MODE else s)}"
+        f"</span>" for s, c in mastery.STATUS_COLORS.items()) \
         + "</div>"
 
 

@@ -103,7 +103,61 @@ def retrievability(e: dict, today: date | None = None) -> float | None:
     return sr.retrievability(fsrs, today)
 
 
+# ---------------------------------------------------------------------------
+# Umbau 3: Punkte je Minithema – 3 Punkte = sicher
+# ---------------------------------------------------------------------------
+
+POINTS_MODE = True   # False = alter Status aus FSRS (neu / unsicher / wird sicher / sicher)
+POINTS_SURE = 3
+QUIZ_SOURCES = ("training", "quiz")  # Quiz-Durchgänge (früher Wochentraining) – zählen fürs Tagesziel
+DAILY_GOAL = 5
+STATUS_LABELS = {"neu": "neu", "unsicher": "0 Punkte", "wird sicher": "1–2 Punkte", "sicher": "sicher"}
+
+
+def task_point(data: dict, mt: dict) -> bool:
+    """„Sicher“ in einer Aufgabe: Nacharbeit „SICHER“ oder Übungsblatt „lief gut“ – zusammen höchstens 1 Punkt."""
+    e = peek(data, mt["id"])
+    return (e.get("nacharbeit") or {}).get("rating") == "sicher" \
+        or any(f.get("kind") == "gut" for f in e.get("exercise_flags", []))
+
+
+def points(data: dict, mt: dict) -> int:
+    """Punkte aus dem gespeicherten Verlauf (nichts extra gespeichert): jedes „einfach“ (richtig, ohne Tipp) = +1,
+    eine falsche Antwort = −1 (nicht unter 0), höchstens 3. „Sicher“ aus einer Aufgabe = 1 Punkt vorab."""
+    p = 1 if task_point(data, mt) else 0
+    for h in peek(data, mt["id"]).get("history", []):
+        if h.get("correct") is False:
+            p = max(0, p - 1)
+        elif h.get("correct") is True and h.get("self") == "einfach" and not h.get("hints"):
+            p = min(POINTS_SURE, p + 1)
+    return p
+
+
+def answered_on(data: dict, day: date, sources: tuple = QUIZ_SOURCES) -> int:
+    """Beantwortete (bewertete) Quizfragen eines Moduls an einem Tag – für den Zähler „3/5“."""
+    iso = day.isoformat()
+    return sum(1 for e in (data.get("mastery") or {}).values() for h in e.get("history", [])
+               if h.get("date") == iso and h.get("source") in sources)
+
+
+def asked_on(data: dict, mt: dict, day: date) -> bool:
+    iso = day.isoformat()
+    return any(h.get("date") == iso for h in peek(data, mt["id"]).get("history", []))
+
+
+def last_asked(data: dict, mt: dict) -> str:
+    hist = peek(data, mt["id"]).get("history", [])
+    return hist[-1]["date"] if hist else ""
+
+
 def status(data: dict, mt: dict, today: date | None = None) -> str:
+    if POINTS_MODE:
+        p = points(data, mt)
+        if p >= POINTS_SURE:
+            return "sicher"
+        if p >= 1:
+            return "wird sicher"
+        return "unsicher" if peek(data, mt["id"]).get("asked") else "neu"
     e = peek(data, mt["id"])
     if not e.get("asked"):
         return "neu"

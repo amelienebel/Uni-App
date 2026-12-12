@@ -127,7 +127,7 @@ def test_session_timer_runs_while_open_and_stops_on_pause():
     storage.save_module("mathe")
     session_ui.open_session("mathe", "s1")
     r = timelog.running()
-    assert r and r["key"] == "session:s1" and r["kind"] == "Wochentraining" and r["module_id"] == "mathe"
+    assert r and r["key"] == "session:s1" and r["kind"] == "Quiz" and r["module_id"] == "mathe"
     session_ui.close()
     assert timelog.running() is None
 

@@ -61,11 +61,12 @@ def _header(cfg: dict, module_id: str, lec: dict, lecs: list[dict], exs: list[di
                + (" · vorlesungsfrei" if lec["is_break"] else ""))
 
     state = load_todos()
-    if planner.LEARNING_V2:  # Lernzeit direkt hier: Upload, solange er offen ist, danach Nacharbeit
-        field = "nacharbeit" if state.get(planner.lecture_key(module_id, lec["date"], "nachbereitet")) else "nachbereitet"
+    if planner.LEARNING_V2:  # Lernzeit direkt hier – gleicher Schlüssel wie das To-do „nacharbeiten (inkl. Upload)“
+        field = planner.nacharbeit_field(data, lec) if planner.QUIZ_REPLACES_CHECKS else \
+            "nacharbeit" if state.get(planner.lecture_key(module_id, lec["date"], "nachbereitet")) else "nachbereitet"
         task_timer(st.columns([1, 2])[0], planner.lecture_key(module_id, lec["date"], field), module_id,
-                   "Nacharbeit" if field == "nacharbeit" else "Upload", f"Vorlesung {lec['nr']}: {lec['topic']}",
-                   f"lp_{lec['id']}")
+                   "Nacharbeit" if planner.QUIZ_REPLACES_CHECKS or field == "nacharbeit" else "Upload",
+                   f"Vorlesung {lec['nr']}: {lec['topic']}", f"lp_{lec['id']}")
     c1, c2 = st.columns(2)
     prep, review = planner.prep_due(module, lec["date"]), planner.review_due(module, lec["date"])
     review_label = (f"{'Upload erledigt' if planner.LEARNING_V2 else 'Nachbereitet'} "

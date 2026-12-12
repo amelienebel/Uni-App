@@ -179,8 +179,22 @@ def lecture_sheet(module_cfg: dict, lec: dict, schedule: list[dict], breaks=()) 
     return next((ex for ex in exercises_of(module_cfg) if ex["index"] == idx), None) if idx is not None else None
 
 
+# Umbau 3: Übungsblatt fällig an einem festen Wochentag, gerechnet ab der Woche der zugehörigen Vorlesung
+# (config.json → deadlines.sheet_due / tutorial_due = {"weekday": 0–6, "weeks": 0 = dieselbe Woche, 1 = Folgewoche}).
+def sheet_due_rule(module_cfg: dict, ex: dict) -> dict | None:
+    dl = module_cfg.get("deadlines", {})
+    tutorial = ex.get("tutorial") or "tutorial_nr" in ex
+    return dl.get("tutorial_due") if tutorial and dl.get("tutorial_due") else dl.get("sheet_due")
+
+
 def exercise_due(module_cfg: dict, ex: dict, schedule: list[dict], breaks=()) -> date:
-    """Frist „Übungsblatt lösen“: im neuen Lernsystem 6 Tage nach dem Upload der zugehörigen Vorlesung."""
+    """Frist „Übungsblatt lösen“: fester Wochentag ab der Vorlesungswoche (sheet_due), sonst 6 Tage nach dem Upload."""
+    rule = sheet_due_rule(module_cfg, ex) if LEARNING_V2 else None
+    if rule:
+        lec = sheet_lectures(module_cfg, schedule, breaks).get(ex.get("index"))
+        if lec:
+            due = monday_of(lec["date"]) + timedelta(weeks=int(rule.get("weeks", 0)), days=int(rule["weekday"]))
+            return max(due, lec["date"])
     if LEARNING_V2 and module_cfg.get("deadlines", {}).get("upload_weekday") is not None:
         lec = sheet_lectures(module_cfg, schedule, breaks).get(ex.get("index"))
         if lec:
@@ -442,7 +456,7 @@ def generate_todos(cfg: dict, modules_data: dict[str, dict], schedule: list[dict
                      "status_field": None, "kind": "Übungsblatt", "step": 4, "due": due,
                      "title": f"{tutorial_title(ex)} lösen", "short": tutorial_title(ex),
                      "chip": f"Tut {ex['tutorial_nr']}"})
-        if LEARNING_V2:
+        if LEARNING_V2 and not QUIZ_REPLACES_CHECKS:
             since = v2_start(modules_data[module_id])
             for w in training_windows(cfg, module, schedule, breaks):
                 if monday <= w["due"] <= sunday and (since is None or w["due"] >= since):
@@ -510,10 +524,31 @@ def single_check(module_data: dict, lec: dict) -> bool:
                and not s.get("part") for s in module_data.get("sessions", []))
 
 
+NACHARBEIT_DAYS = 2  # Umbau 3: „Vorlesung nacharbeiten (inkl. Upload)“ 2 Tage nach dem Termin
+QUIZ_REPLACES_CHECKS = True  # Umbau 3: Check 1/2 und Wochentraining sind keine To-dos mehr (Quiz nach Lust und Laune)
+
+
+def nacharbeit_field(module_data: dict, lec: dict) -> str:
+    """Schlüssel-Feld des gemeinsamen Nacharbeit-To-dos: „nacharbeit“; bei früheren Vorlesungen (vor dem neuen
+    Lernsystem nachbereitet) bzw. Vorlesungen mit einem Check über alles war die Nacharbeit freiwillig → „nachbereitet“."""
+    lec_id = f"vl:{lec['date'].isoformat()}"
+    if lec_id in set(module_data.get("legacy_lectures", [])) or single_check(module_data, lec):
+        return "nachbereitet"
+    return "nacharbeit"
+
+
 def lecture_steps_todos(cfg: dict, module: dict, module_data: dict, lec: dict, nr: int, schedule: list[dict],
                         breaks=()) -> list[dict]:
-    """To-dos einer Vorlesung in fester Reihenfolge: 1 Upload · 2 Nacharbeit · 3 Check 1 · 5 Check 2
-    (4 Übungsblatt und 6 Wochentraining kommen je Blatt bzw. Woche dazu)."""
+    """To-dos einer Vorlesung. Umbau 3: ein To-do „Vorlesung X nacharbeiten (inkl. Upload)“, 2 Tage nach dem Termin.
+    Vorher: 1 Upload · 2 Nacharbeit · 3 Check 1 · 5 Check 2 (QUIZ_REPLACES_CHECKS = False stellt das wieder her)."""
+    if QUIZ_REPLACES_CHECKS:
+        field = nacharbeit_field(module_data, lec)
+        label = f"{lec['date']:%d.%m.}: {lec['topic']}"
+        return [{"module_id": module["id"], "chapter_id": lec.get("chapter_id"), "status_field": None,
+                 "key": lecture_key(module["id"], lec["date"], field), "step": 2, "kind": "Nacharbeit",
+                 "due": lec["date"] + timedelta(days=NACHARBEIT_DAYS), "short": f"Vorlesung {nr}: {lec['topic']}",
+                 "chip": f"VL {nr} Nacharbeit", **({"sync": "nachbereitet"} if field == "nachbereitet" else {}),
+                 "title": f"Vorlesung {nr} nacharbeiten (inkl. Upload) – {label}"}]
     module_id = module["id"]
     due = step_due(module, lec["date"], "upload")
     label = f"{lec['date']:%d.%m.}: {lec['topic']}"

@@ -390,6 +390,11 @@ def open_todo(todo: dict) -> None:
     if len(parts) >= 4 and parts[1] == "vl":
         unit_id = f"vl:{parts[2]}"
         tab = {"check2": "check"}.get(parts[3], parts[3])
+        if tab == "nacharbeit":  # gemeinsames To-do: erst Upload, dann Nacharbeit
+            from utils.storage import load_todos
+
+            if not load_todos().get(":".join(parts[:3] + ["nachbereitet"])):
+                tab = "nachbereitet"
         st.session_state[f"ltab_next_{unit_id}"] = LECTURE_TAB.get(tab, LECTURE_TAB["nachbereitet"])
     elif len(parts) >= 4 and parts[1] == "ex":
         unit_id = f"{'tut' if parts[-1] == 'tut' else 'ex'}:{parts[2]}:{parts[3]}"

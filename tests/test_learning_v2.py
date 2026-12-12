@@ -429,8 +429,36 @@ def test_check_session_end_to_end(monkeypatch):
     del storage
 
 
-def test_todos_in_fixed_order_and_training_window():
+def test_one_nacharbeit_todo_and_no_check_or_training_todos():
+    """Umbau 3: je Vorlesung ein To-do „nacharbeiten (inkl. Upload)“ 2 Tage nach dem Termin, keine Checks/Trainings."""
     from utils import planner, storage
+    from utils.config import get_module, load_config
+
+    cfg = load_config()
+    module = get_module(cfg, "invfin")
+    modules_data = {m["id"]: storage.load_module(m["id"]) for m in cfg["modules"]}
+    lec = planner.lectures_of(module)[2]
+    sem_start, sem_end = storage.semester_dates(cfg)
+    lec_todos = planner.lecture_steps_todos(cfg, module, modules_data["invfin"], lec, 3, storage.get_schedule(cfg),
+                                            storage.lecture_breaks(cfg))
+    assert len(lec_todos) == 1 and lec_todos[0]["kind"] == "Nacharbeit"
+    assert lec_todos[0]["due"] == lec["date"] + timedelta(days=2) and "inkl. Upload" in lec_todos[0]["title"]
+    assert lec_todos[0]["key"] == planner.lecture_key("invfin", lec["date"], "nacharbeit")
+    for back in range(0, 8):
+        monday = planner.monday_of(lec["date"]) + timedelta(weeks=back)
+        kinds = {t["kind"] for t in planner.generate_todos(cfg, modules_data, storage.get_schedule(cfg), monday,
+                                                           sem_start, sem_end, {}, storage.lecture_breaks(cfg))}
+        assert not kinds & {"Upload", "Check 1", "Check 2", "Wochentraining"}
+    # frühere Vorlesungen (vor dem neuen Lernsystem nachbereitet): Nacharbeit war freiwillig → Upload-Schlüssel
+    legacy = {**modules_data["invfin"], "legacy_lectures": [f"vl:{lec['date'].isoformat()}"]}
+    assert planner.lecture_steps_todos(cfg, module, legacy, lec, 3, storage.get_schedule(cfg),
+                                       storage.lecture_breaks(cfg))[0]["key"].endswith(":nachbereitet")
+
+
+def test_todos_in_fixed_order_and_training_window(monkeypatch):
+    from utils import planner, storage
+
+    monkeypatch.setattr(planner, "QUIZ_REPLACES_CHECKS", False)  # altes 6-Schritte-System bleibt als Rückweg
     from utils.config import get_module, load_config
 
     cfg = load_config()
@@ -520,9 +548,12 @@ def test_unfinished_tasks_carry_into_current_week():
     assert carried[0]["key"] not in {t["key"] for t in again}
 
 
-def test_step_deadlines_per_module():
+def test_step_deadlines_per_module(monkeypatch):
     from utils import planner, storage
     from utils.config import get_module, load_config
+
+    monkeypatch.setattr(planner, "QUIZ_REPLACES_CHECKS", False)  # altes 6-Schritte-System
+    monkeypatch.setattr(planner, "sheet_due_rule", lambda module, ex: None)
 
     cfg = load_config()
     schedule, breaks = storage.get_schedule(cfg), storage.lecture_breaks(cfg)
@@ -752,13 +783,16 @@ def test_vwl_tutorial_sheets_units_and_todos():
     tut4 = next(t for t in tuts if t["tutorial_nr"] == 4)
     assert tut4["index"] == sheets[4]["index"] and tut4["id"].startswith("tut:")  # Tut 4 zeitgleich mit Übung 5
     sched, breaks = storage.get_schedule(cfg), storage.lecture_breaks(cfg)
-    assert planner.exercise_due(module, tut4, sched, breaks) == planner.exercise_due(module, sheets[4], sched, breaks)
-    due = planner.exercise_due(module, tut4, sched, breaks)
+    # Umbau 3: Übung bis Samstag derselben Woche, Tutorium bis Montag der Folgewoche
+    sheet_due = planner.exercise_due(module, sheets[4], sched, breaks)
+    assert sheet_due.weekday() == 5 and planner.exercise_due(module, tut4, sched, breaks) == sheet_due + timedelta(days=2)
     sem_start, sem_end = storage.semester_dates(cfg)
-    todos = planner.generate_todos(cfg, {m["id"]: storage.load_module(m["id"]) for m in cfg["modules"]}, sched,
-                                   planner.monday_of(due), sem_start, sem_end, storage.load_settings()["learning"],
-                                   breaks)
-    keys = {t["key"] for t in todos}
+    keys = set()
+    for due in (sheet_due, sheet_due + timedelta(days=2)):  # Samstag und Montag liegen in verschiedenen Wochen
+        keys |= {t["key"] for t in planner.generate_todos(cfg, {m["id"]: storage.load_module(m["id"])
+                                                                 for m in cfg["modules"]}, sched,
+                                                           planner.monday_of(due), sem_start, sem_end,
+                                                           storage.load_settings()["learning"], breaks)}
     assert tut4["plan_key"] in keys and sheets[4]["plan_key"] in keys  # zwei getrennte To-dos
     assert not any(e.get("tutorial") for e in units.all_units(cfg, get_module(cfg, "mathe"),
                                                                 storage.load_module("mathe"))[1])
@@ -771,7 +805,7 @@ def test_parked_todos_hidden_from_today_and_week():
     from views.common import PAGES, set_parked
 
     lec = planner.lectures_of(get_module(load_config(), "vwl"))[0]
-    key = planner.lecture_key("vwl", lec["date"], "nachbereitet")
+    key = planner.lecture_key("vwl", lec["date"], "nacharbeit")
     assert not planner.is_parked(load_todos(), key)
     set_parked(key, True)
     assert planner.is_parked(load_todos(), key)
@@ -793,7 +827,7 @@ def test_invfin_sheets_due_one_lecture_later():
     module = get_module(cfg, "invfin")
     sched, breaks = storage.get_schedule(cfg), storage.lecture_breaks(cfg)
     sheets = planner.exercises_of(module)
-    assert planner.exercise_due(module, sheets[1], sched, breaks) == date(2026, 11, 16)  # Blatt 2 bis 16.11.
+    assert planner.exercise_due(module, sheets[1], sched, breaks) == date(2026, 11, 18)  # Blatt 2 → VL 10.11., Mi Folgewoche
     # Wochentraining-Schlüssel bleiben an der ursprünglichen Zuordnung (erledigte Trainings bleiben erledigt)
     keys = {w["lecture_date"]: w["key"] for w in planner.training_windows(cfg, module, sched, breaks)}
     assert keys[date(2026, 10, 27)] == planner.exercise_key("invfin", sheets[0]) + ":training"

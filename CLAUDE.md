@@ -229,6 +229,13 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   jedem Termin auf Heute). `common.task_timer`: beschrifteter Start/Stopp-Knopf auf Vorlesungsseite (Upload, solange
   offen, sonst Nacharbeit) und Übungsseite (Schlüssel = To-do-Schlüssel). Sessions (Check/Wochentraining, später Quiz):
   `session_ui.open_session` startet den Timer `session:<id>`, Pause/Fertig/Ende stoppt ihn (`timelog.stop_if`).
+- **E3 (fertig):** `planner.QUIZ_REPLACES_CHECKS = True`: je Vorlesung nur noch EIN To-do „Vorlesung X nacharbeiten
+  (inkl. Upload)“ (Art Nacharbeit, fällig Termin + 2 Tage, `NACHARBEIT_DAYS`; Schlüssel `…:nacharbeit`, bei
+  `legacy_lectures`/`single_check` `…:nachbereitet` – `planner.nacharbeit_field`); Öffnen führt zum Upload-Reiter,
+  solange der Upload offen ist. Keine To-dos mehr für Upload, Check 1/2, Wochentraining (`False` = altes System, Tests
+  mit monkeypatch). Übungsblatt-Fristen ab der Woche der zugehörigen Vorlesung (`config.json` → `deadlines.sheet_due`
+  `{weekday, weeks}`, VWL `tutorial_due`; `planner.sheet_due_rule`): Mathe Di Folgewoche, ExRW Do, I&F Mi Folgewoche,
+  VWL Übung Sa, VWL Tutorium Mo Folgewoche, Statistik Di nach der Do-Vorlesung. Blätter ohne Vorlesung: alte Frist.
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 

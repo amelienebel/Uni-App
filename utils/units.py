@@ -241,7 +241,11 @@ def open_tasks(cfg: dict, module_cfg: dict, lecture_list: list[dict], exercise_l
             for t in planner.lecture_steps_todos(cfg, module_cfg, data or {}, lec, lec["nr"], schedule, breaks):
                 if t["due"] >= sem_start and not state.get(t["key"]):
                     field = t["key"].rsplit(":", 1)[-1]
-                    tasks.append({"due": t["due"], "unit": lec, "label": t["short"] if t["step"] > 1 else
+                    if planner.QUIZ_REPLACES_CHECKS and not state.get(planner.lecture_key(module_id, lec["date"],
+                                                                                          "nachbereitet")):
+                        field = "nachbereitet"  # Upload noch offen → Reiter Upload öffnen
+                    tasks.append({"due": t["due"], "unit": lec, "label": f"Vorlesung {lec['nr']} nacharbeiten"
+                                  if planner.QUIZ_REPLACES_CHECKS else t["short"] if t["step"] > 1 else
                                   f"Vorlesung {lec['nr']} hochladen", "about": lec["topic"],
                                   "tab": {"check2": "check"}.get(field, field), "step": t["step"], "kind": t["kind"]})
             continue
@@ -259,7 +263,7 @@ def open_tasks(cfg: dict, module_cfg: dict, lecture_list: list[dict], exercise_l
             tasks.append({"due": due, "unit": ex, "label": "Tutoriumsblatt lösen" if ex.get("tutorial")
                           else "Übungsblatt lösen", "about": ex["title"], "tab": None,
                           "step": 4, "kind": "Übungsblatt"})
-    if planner.LEARNING_V2:
+    if planner.LEARNING_V2 and not planner.QUIZ_REPLACES_CHECKS:
         since = planner.v2_start(data or {})
         for w in planner.training_windows(cfg, module_cfg, schedule, breaks):
             if w["due"] >= sem_start and w["start"] <= today() and not state.get(w["key"]) \

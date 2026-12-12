@@ -280,7 +280,11 @@
         "prep_weekday": 6,
         "review_weekday": 2,
         "exercise_weekday": 5,
-        "exercise_shift_days": -7
+        "exercise_shift_days": -7,
+        "sheet_due": {
+          "weekday": 1,
+          "weeks": 1
+        }
       },
       "symbol": "calculate",
       "exercise_chapters_version": 1
@@ -570,7 +574,11 @@
         "upload_weekday": 0,
         "prep_weekday": 6,
         "review_weekday": 2,
-        "exercise_weekday": 2
+        "exercise_weekday": 2,
+        "sheet_due": {
+          "weekday": 3,
+          "weeks": 0
+        }
       },
       "symbol": "receipt_long"
     },
@@ -809,7 +817,11 @@
         "upload_weekday": 1,
         "prep_weekday": 0,
         "review_weekday": 3,
-        "exercise_weekday": 2
+        "exercise_weekday": 2,
+        "sheet_due": {
+          "weekday": 2,
+          "weeks": 1
+        }
       },
       "symbol": "account_balance"
     },
@@ -1100,7 +1112,15 @@
         "upload_weekday": 1,
         "prep_weekday": 0,
         "review_weekday": 3,
-        "exercise_weekday": 2
+        "exercise_weekday": 2,
+        "sheet_due": {
+          "weekday": 5,
+          "weeks": 0
+        },
+        "tutorial_due": {
+          "weekday": 0,
+          "weeks": 1
+        }
       },
       "symbol": "public"
     },
@@ -1358,7 +1378,11 @@
         "upload_weekday": 3,
         "prep_weekday": 2,
         "review_weekday": 5,
-        "exercise_weekday": 5
+        "exercise_weekday": 5,
+        "sheet_due": {
+          "weekday": 1,
+          "weeks": 1
+        }
       },
       "symbol": "bar_chart"
     }

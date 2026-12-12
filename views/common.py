@@ -163,6 +163,21 @@ def timer_button(container, t: dict, widget_key: str) -> None:
                      args=(t["key"], t.get("module_id"), t.get("kind") or "Sonstiges", title))
 
 
+def task_timer(container, key: str, module_id: str | None, kind: str, title: str, widget_key: str) -> None:
+    """Start/Stopp-Knopf mit Beschriftung direkt auf einer Aufgabenseite (Vorlesung, Übungsblatt …)."""
+    from datetime import datetime
+
+    from utils import timelog
+
+    on = timelog.is_running(key)
+    label = "Timer starten"
+    if on:
+        label = f"Timer stoppen · seit {datetime.fromisoformat(timelog.running()['start']):%H:%M}"
+    container.button(label, key=f"ttmr_{'on' if on else 'off'}_{widget_key}",
+                     icon=":material/stop:" if on else ":material/timer:", type="primary" if on else "secondary",
+                     on_click=timelog.toggle, args=(key, module_id, kind, title))
+
+
 def sort_todos(todos: list[dict]) -> list[dict]:
     """Nach Kategorie, dann Priorität (1 zuerst, ohne zuletzt), dann Frist."""
     return sorted(todos, key=lambda t: (group_of(t), prio_of(t["key"]) or 9, t["due"], t.get("module_id") or ""))

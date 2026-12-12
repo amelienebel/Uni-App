@@ -15,7 +15,8 @@ from utils.pdf_parser import figure_pages, render_page
 from utils.storage import (IMAGE_TYPES, abs_data_path, chapter_label, delete_data_file, get_notes, load_module,
                            load_todos, now_iso, read_data_file, save_module, save_todos, save_upload)
 from utils.units import has_notes, lecture_notes, related_exercises, short_label, unit_cards, unit_docs
-from views.common import LECTURE_TAB, ai_hint, done_button, lecture_tabs, open_unit, render_formula, toggle_todo
+from views.common import (LECTURE_TAB, ai_hint, done_button, lecture_tabs, open_unit, render_formula, task_timer,
+                          toggle_todo)
 from views import quiz_center
 from views.module_tabs import exams, nacharbeiten, study, tutor
 from views.module_tabs.files import file_list, show_messages, uploader
@@ -60,6 +61,11 @@ def _header(cfg: dict, module_id: str, lec: dict, lecs: list[dict], exs: list[di
                + (" · vorlesungsfrei" if lec["is_break"] else ""))
 
     state = load_todos()
+    if planner.LEARNING_V2:  # Lernzeit direkt hier: Upload, solange er offen ist, danach Nacharbeit
+        field = "nacharbeit" if state.get(planner.lecture_key(module_id, lec["date"], "nachbereitet")) else "nachbereitet"
+        task_timer(st.columns([1, 2])[0], planner.lecture_key(module_id, lec["date"], field), module_id,
+                   "Nacharbeit" if field == "nacharbeit" else "Upload", f"Vorlesung {lec['nr']}: {lec['topic']}",
+                   f"lp_{lec['id']}")
     c1, c2 = st.columns(2)
     prep, review = planner.prep_due(module, lec["date"]), planner.review_due(module, lec["date"])
     review_label = (f"{'Upload erledigt' if planner.LEARNING_V2 else 'Nachbereitet'} "

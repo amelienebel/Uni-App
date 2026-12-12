@@ -113,10 +113,13 @@ def render(cfg: dict) -> None:
         for i, ev in enumerate(events):
             module = get_module(cfg, ev["module_id"])
             with st.container(key=f"tdrow_{module['id']}_ev_{i}"):
-                c1, c2 = st.columns([3, 2], vertical_alignment="center")
+                c1, c2, c3 = st.columns([3, 2, 0.5], vertical_alignment="center")
                 c1.button(f"**{module['short']}** · {ev.get('type', '')}", key=f"today_ev_{i}", type="tertiary",
                           icon=micon(module), on_click=_open_event, args=(cfg, ev))
                 c2.caption(f"{ev.get('start', '')}–{ev.get('end', '')} · {ev.get('room', '')}")
+                timer_button(c3, {"key": f"termin:{module['id']}:{now.isoformat()}:{ev.get('start', '')}",
+                                  "module_id": module["id"], "kind": "Vorlesungen",
+                                  "short": f"{ev.get('type', 'Vorlesung')} {module['short']}"}, f"ev_{i}")
 
         # --- To-dos ----------------------------------------------------------------
         h1, h2 = st.columns([3, 2], vertical_alignment="bottom")

@@ -101,3 +101,50 @@ def test_today_shows_day_after_tomorrow():
     at.run(timeout=120)
     assert not at.exception, [e.message for e in at.exception]
     assert any("Übermorgen" in h.value for h in at.subheader)
+
+
+def test_time_format_and_day_totals():
+    from datetime import date, time
+
+    from utils import timelog
+
+    assert timelog.format_minutes(45) == "45 min"
+    assert timelog.format_minutes(85) == "1 h 25 min"
+    assert timelog.format_minutes(120) == "2 h"
+    timelog.add_entry("mathe", "Vorlesungen", "Vorlesung Mathe", date(2026, 12, 7), time(12, 0), 90)
+    timelog.add_entry("rewe", "Übungsblatt", "Blatt 5", date(2026, 12, 7), time(15, 0), 40)
+    timelog.add_entry(None, "Sonstiges", "x", date(2026, 12, 8), time(9, 0), 20)
+    assert timelog.day_totals(date(2026, 12, 7), date(2026, 12, 13)) == {date(2026, 12, 7): 130, date(2026, 12, 8): 20}
+
+
+def test_session_timer_runs_while_open_and_stops_on_pause():
+    from utils import storage, timelog
+    from views import session_ui
+
+    data = storage.load_module("mathe")
+    data.setdefault("sessions", []).append({"id": "s1", "kind": "training", "label": "Wochentraining 1",
+                                            "items": [{"question_id": "q", "minitopic_id": "m"}]})
+    storage.save_module("mathe")
+    session_ui.open_session("mathe", "s1")
+    r = timelog.running()
+    assert r and r["key"] == "session:s1" and r["kind"] == "Wochentraining" and r["module_id"] == "mathe"
+    session_ui.close()
+    assert timelog.running() is None
+
+
+def test_time_page_and_task_pages_open():
+    from datetime import date, time
+
+    from utils import timelog
+    from views.common import PAGES
+
+    timelog.add_entry("mathe", "Vorlesungen", "Vorlesung Mathe", date.today(), time(8, 0), 75)
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.run(timeout=120)
+    at.session_state["nav"] = PAGES["time"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    at.session_state["nav"] = PAGES["week"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("Gelernt: 1 h 15 min" in c.value for c in at.caption)

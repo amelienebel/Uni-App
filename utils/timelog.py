@@ -113,5 +113,23 @@ def entries(first: date | None = None, last: date | None = None) -> list[dict]:
 
 
 def format_minutes(minutes: int) -> str:
+    """Unter 60 Minuten „45 min“, ab 60 Minuten „1 h 25 min“ (volle Stunden: „2 h“)."""
     h, m = divmod(int(minutes), 60)
-    return f"{h} Std. {m:02d} Min." if h else f"{m} Min."
+    if not h:
+        return f"{m} min"
+    return f"{h} h {m} min" if m else f"{h} h"
+
+
+def day_totals(first: date | None = None, last: date | None = None) -> dict[date, int]:
+    """Gelernte Minuten je Tag."""
+    totals: dict[date, int] = {}
+    for e in entries(first, last):
+        totals[e["date"]] = totals.get(e["date"], 0) + int(e["minutes"])
+    return totals
+
+
+def stop_if(prefix: str) -> None:
+    """Laufenden Timer stoppen, wenn er zu diesem Schlüssel-Präfix gehört (z. B. eine Quiz-Session)."""
+    r = running()
+    if r and (r.get("key") or "").startswith(prefix):
+        stop()

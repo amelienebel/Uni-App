@@ -9,7 +9,7 @@ from utils.config import WEEKDAYS_SHORT, get_module
 from utils.storage import chapter_label, get_schedule, lecture_breaks, load_module, load_todos, save_module
 from utils.storage import now_iso
 from utils.units import exercise_feedback, related_lectures, session_text, short_label, unit_docs
-from views.common import done_button, open_unit
+from views.common import done_button, open_unit, task_timer
 from views.module_tabs.files import file_list, show_messages, uploader
 
 def _set_chapter(module_id: str, unit_id: str, widget_key: str) -> None:
@@ -138,6 +138,7 @@ def render(cfg: dict, module_id: str, ex: dict, lecs: list[dict], exs: list[dict
 
     wkey = f"exdone_{module_id}_{ex['id']}"
     due = planner.exercise_due(get_module(cfg, module_id), ex, get_schedule(cfg), lecture_breaks(cfg))
+    task_timer(st.columns([1, 2])[0], ex["plan_key"], module_id, "Übungsblatt", ex["title"], f"ex_{ex['id']}")
     done_button(st.columns([1, 2])[0], f"Blatt gelöst (bis {WEEKDAYS_SHORT[due.weekday()]} {due:%d.%m.})",
                 bool(state.get(ex["plan_key"])), {"key": ex["plan_key"], "module_id": module_id,
                                                   "chapter_id": ex.get("chapter_id"), "sync": "uebung"}, wkey)

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from utils import ai, mastery, question_bank as qb, sessions, topics
+from utils import ai, mastery, question_bank as qb, sessions, timelog, topics
 from utils.config import get_module
 from utils.storage import load_module, read_data_file
 from views.common import micon
@@ -30,8 +30,22 @@ def active() -> dict | None:
     return session
 
 
+SESSION_TIMER = "session:"
+
+
+def _session_kind(session: dict) -> str:
+    if session.get("kind") == "check":
+        return f"Check {session.get('part') or 1}"
+    return "Wochentraining"
+
+
 def open_session(module_id: str, session_id: str) -> None:
+    """Session öffnen – die Lernzeit läuft automatisch mit (Pause/Beenden stoppt sie)."""
     st.session_state[STATE] = {"mid": module_id, "sid": session_id}
+    session = sessions.find_session(load_module(module_id), session_id)
+    if session and sessions.current_index(session) < len(session["items"]) \
+            and not timelog.is_running(SESSION_TIMER + session_id):
+        timelog.start(SESSION_TIMER + session_id, module_id, _session_kind(session), session.get("label") or "")
 
 
 def _view(vkey: str, idx: int, cur: int) -> None:
@@ -41,6 +55,7 @@ def _view(vkey: str, idx: int, cur: int) -> None:
 
 def close() -> None:
     st.session_state.pop(STATE, None)
+    timelog.stop_if(SESSION_TIMER)
 
 
 @st.cache_data(show_spinner=False, max_entries=60)
@@ -196,6 +211,7 @@ def render(cfg: dict) -> None:
     top[2].progress(min(cur, n) / n, text=f"Frage {min(idx + 1, n)} von {n} · "
                                           f"ca. {sessions.remaining_minutes(data, session):.0f} Min übrig")
     if idx >= n:
+        timelog.stop_if(SESSION_TIMER)  # fertig → Lernzeit stoppt
         _summary(cfg, module_id, session)
         return
     item = session["items"][idx]

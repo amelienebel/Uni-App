@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from utils import planner
+from utils import planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (chapter_number, days_until_exam, get_exam_date, get_schedule, lecture_breaks,
@@ -326,9 +326,10 @@ def render(cfg: dict) -> None:
     else:
         open_count = sum(1 for t in todos if not planner.todo_done(t, modules_data, todo_state))
         st.progress(1 - open_count / len(todos), text=f"{len(todos) - open_count} von {len(todos)} erledigt")
+        learned = timelog.day_totals(monday, monday + timedelta(days=6))
         for day in days:
             day_todos = [t for t in todos if _placement(t, monday)[0] == day]
-            if not day_todos:
+            if not day_todos and not learned.get(day):
                 continue
             st.markdown(f"#### {WEEKDAYS[day.weekday()]}, {day:%d.%m.}")
             for name, items in grouped(day_todos):
@@ -336,6 +337,8 @@ def render(cfg: dict) -> None:
                 for t in items:
                     _todo_widget(t, cfg, modules_data, todo_state, monday, now, place="list", compact=False,
                                  with_kind=name == NEXT_GROUP)
+            if learned.get(day):
+                st.caption(f":material/timer: Gelernt: {timelog.format_minutes(learned[day])}")
     parked_list(cfg, parked, f"week_{monday.isoformat()}")
 
     st.divider()

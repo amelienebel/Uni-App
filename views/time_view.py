@@ -15,7 +15,8 @@ from views.common import GROUPS, group_of
 
 PERIODS = ["Diese Woche", "Letzte Woche", "Letzte 30 Tage", "Semester"]
 OTHER = "Sonstiges"
-FREE_KINDS = [name for name, _ in GROUPS] + [OTHER]
+LECTURES = "Vorlesungen"
+FREE_KINDS = [name for name, _ in GROUPS] + [LECTURES, OTHER]
 
 
 def _category(kind: str | None) -> str:
@@ -105,23 +106,31 @@ def _charts(cfg: dict, rows: list[dict], first: date, last: date) -> None:
     per_day = df.groupby(["Tag", "Modul"], as_index=False)["Minuten"].sum()
     per_day["Stunden"] = (per_day["Minuten"] / 60).round(2)
     per_day["Datum"] = per_day["Tag"].map(label)
+    per_day["Zeit"] = per_day["Minuten"].map(timelog.format_minutes)
     order = [label(d) for d in buckets]
     st.markdown("**Je Woche**" if weekly else "**Je Tag**")
-    st.altair_chart(alt.Chart(per_day).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+    day_sum = per_day.groupby("Datum", as_index=False)["Minuten"].sum()
+    day_sum["Stunden"] = (day_sum["Minuten"] / 60).round(2)
+    day_sum["Zeit"] = day_sum["Minuten"].map(timelog.format_minutes)
+    labels = alt.Chart(day_sum).mark_text(dy=-8, fontSize=11).encode(  # Tagessumme über jedem Balken
+        x=alt.X("Datum:N", sort=order, scale=alt.Scale(domain=order)), y="Stunden:Q", text="Zeit:N")
+    bars = alt.Chart(per_day).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
         x=alt.X("Datum:N", sort=order, scale=alt.Scale(domain=order), title=None, axis=alt.Axis(labelAngle=0)
                 if len(order) <= 7 else alt.Axis(labelAngle=-45)),
         y=alt.Y("sum(Stunden):Q", title="Stunden"),
         color=alt.Color("Modul:N", scale=scale, legend=alt.Legend(orient="bottom", title=None)),
-        tooltip=["Datum", "Modul", alt.Tooltip("Minuten:Q", title="Minuten")],
-    ).properties(height=260), use_container_width=True)
+        tooltip=["Datum", "Modul", alt.Tooltip("Zeit:N", title="Zeit")],
+    )
+    st.altair_chart((bars + labels).properties(height=260), use_container_width=True)
 
     c1, c2 = st.columns(2)
     with c1:
         st.markdown("**Je Modul**")
         per_mod = df.groupby("Modul", as_index=False)["Minuten"].sum().sort_values("Minuten", ascending=False)
         per_mod["Zeit"] = per_mod["Minuten"].map(timelog.format_minutes)
+        per_mod["Stunden"] = (per_mod["Minuten"] / 60).round(2)
         st.altair_chart(alt.Chart(per_mod).mark_bar(cornerRadiusEnd=3).encode(
-            y=alt.Y("Modul:N", sort="-x", title=None), x=alt.X("Minuten:Q", title="Minuten"),
+            y=alt.Y("Modul:N", sort="-x", title=None), x=alt.X("Stunden:Q", title="Stunden"),
             color=alt.Color("Modul:N", scale=scale, legend=None), tooltip=["Modul", "Zeit"],
         ).properties(height=max(120, 36 * len(per_mod))), use_container_width=True)
     with c2:
@@ -129,8 +138,9 @@ def _charts(cfg: dict, rows: list[dict], first: date, last: date) -> None:
         per_kind = df.groupby("Art", as_index=False)["Minuten"].sum()
         kind_order = [k for k in FREE_KINDS if k in set(per_kind["Art"])]
         per_kind["Zeit"] = per_kind["Minuten"].map(timelog.format_minutes)
+        per_kind["Stunden"] = (per_kind["Minuten"] / 60).round(2)
         st.altair_chart(alt.Chart(per_kind).mark_bar(cornerRadiusEnd=3, color="#5B7FCC").encode(
-            y=alt.Y("Art:N", sort=kind_order, title=None), x=alt.X("Minuten:Q", title="Minuten"),
+            y=alt.Y("Art:N", sort=kind_order, title=None), x=alt.X("Stunden:Q", title="Stunden"),
             tooltip=["Art", "Zeit"],
         ).properties(height=max(120, 36 * len(per_kind))), use_container_width=True)
 
@@ -142,8 +152,16 @@ def _charts(cfg: dict, rows: list[dict], first: date, last: date) -> None:
 
 
 def _entry_list(cfg: dict, rows: list[dict]) -> None:
+    totals: dict[date, int] = {}
+    for e in rows:
+        totals[e["date"]] = totals.get(e["date"], 0) + int(e["minutes"])
     with st.expander(f"Alle Einträge ({len(rows)})", icon=":material/list:"):
+        last_day = None
         for e in rows:
+            if e["date"] != last_day:  # neuer Tag: Überschrift mit Tagessumme
+                last_day = e["date"]
+                st.markdown(f"**{WEEKDAYS[last_day.weekday()]}, {last_day:%d.%m.}** · "
+                            f"{timelog.format_minutes(totals[last_day])}")
             start = datetime.fromisoformat(e["start"])
             c1, c2, c3 = st.columns([6, 1, 1], vertical_alignment="center")
             c1.markdown(f"**{_module_name(cfg, e.get('module_id'))}** · {e.get('title') or e.get('kind')}  \n"

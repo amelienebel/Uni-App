@@ -222,8 +222,15 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   `PAGES["notes"]` (`views/notes_view.py`), Modul-Reiter „Notizen“ entfernt (`views/module_tabs/notes.py` bleibt
   ungenutzt). Wochenablauf-Karten aus Wochenübersicht und Modulkopf entfernt (Code in `progress.py` bleibt).
   Heute: nach „Morgen“ auch „Übermorgen“. Tests: `tests/test_umbau.py`.
+  Notizen-Seite ohne Formel-Vorschau (Nutzerin: unnötig).
+- **E2 (fertig):** Zeit überall `timelog.format_minutes` („45 min“, „1 h 25 min“, „2 h“), Diagramm-Achsen in Stunden,
+  Tagessumme als Zahl über jedem Balken, Einträge je Tag mit Tagessumme (Lernzeit-Seite), „Gelernt: …“ unter jedem
+  Tag der Wochenübersicht (`timelog.day_totals`). Kategorie „Vorlesungen“ (`time_view.FREE_KINDS`; Timer-Knopf bei
+  jedem Termin auf Heute). `common.task_timer`: beschrifteter Start/Stopp-Knopf auf Vorlesungsseite (Upload, solange
+  offen, sonst Nacharbeit) und Übungsseite (Schlüssel = To-do-Schlüssel). Sessions (Check/Wochentraining, später Quiz):
+  `session_ui.open_session` startet den Timer `session:<id>`, Pause/Fertig/Ende stoppt ihn (`timelog.stop_if`).
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
-  26.12.2026; Drag & Drop im Kalender (F13) noch offen; alle übrigen Vorschläge im Plan angenommen.
+  26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

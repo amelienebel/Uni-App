@@ -28,6 +28,3 @@ def render(cfg: dict) -> None:
                     notes.update({"text": text, "updated_at": now_iso()})
                     save_module(module_id)
                     st.toast(f"Notizen {module['short']} gespeichert.")
-            if notes["text"].strip():
-                with st.expander("Vorschau (mit Formeln)"):
-                    st.markdown(notes["text"])

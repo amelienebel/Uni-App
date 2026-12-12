@@ -105,7 +105,8 @@ def reusable(data: dict, mt_id: str, qtype: str, session_no: int, settings: dict
     exclude = exclude or set()
     limit = max_calc(settings)
     candidates = [q for q in data.get("questions", []) if q["minitopic_id"] == mt_id and q["type"] == qtype
-                  and not q.get("retired") and q["id"] not in exclude and len(q.get("used_in", [])) < MAX_USES
+                  and not q.get("retired") and not q.get("option_flag")
+                  and q["id"] not in exclude and len(q.get("used_in", [])) < MAX_USES
                   and CALC_RANK.get(q.get("calc", "keins"), 0) <= limit
                   and all(session_no - n > MIN_GAP for n in q.get("used_in", []))]
     candidates.sort(key=lambda q: (len(q.get("used_in", [])), q.get("created_at", "")))
@@ -154,6 +155,11 @@ Inhalt:
 Zu jeder Frage:
 - hints: genau 3 Tipps in steigender Stärke, die die Lösung NICHT verraten: (1) Denkanstoß/Rückfrage, (2) passendes
   Konzept bzw. Bedeutung der Zeichen/Begriffe, (3) konkreter nächster Schritt.
+- Antwortoptionen (sc/mc): Die richtige(n) Option(en) dürfen NICHT an Länge, Detailgrad oder Formulierung erkennbar
+  sein. Alle Optionen etwa gleich lang (±20 %), gleich ausführlich, gleich präzise und im gleichen Satzbau; falsche
+  Optionen plausibel und fachlich genauso sorgfältig formuliert. Signalwörter („immer“, „nie“, „ausschließlich“,
+  „stets“) nicht nur in falschen Optionen; einschränkende Zusätze („in der Regel“, „unter bestimmten Voraussetzungen“)
+  nicht nur bei richtigen.
 - option_notes (sc/mc): für JEDE Option in derselben Reihenfolge 1–2 kurze Sätze, beginnend mit „Richtig:“ oder
   „Falsch:“, dann WARUM (bei falschen den konkreten Denkfehler benennen). Sonst leer.
 - explanation: gut lesbar in 2–4 kurzen Absätzen (Leerzeile dazwischen) oder Stichpunkten: (1) die Kernaussage,
@@ -215,6 +221,38 @@ def _material(data: dict, mts: list[dict]) -> str:
         if body:
             blocks.append(body)
     return "\n\n".join(blocks) or "(keine Folien – nur Kerninhalt verwenden)"
+
+
+# ---------------------------------------------------------------------------
+# Verrät die Form die richtige Antwort? (ohne KI, nur Länge und Signalwörter)
+# ---------------------------------------------------------------------------
+
+ABSOLUTE = re.compile(r"\b(immer|nie|niemals|ausschließlich|stets|keinesfalls|grundsätzlich)\b", re.I)
+
+
+def option_issues(q: dict) -> list[str]:
+    """Hinweise, woran man die richtige(n) Option(en) ohne Fachwissen erkennen könnte (leer = unauffällig)."""
+    opts = q.get("options") or []
+    if q.get("type") not in ("sc", "mc") or len(opts) < 2:
+        return []
+    right = [i for i in set(q.get("correct_indices") or []) if 0 <= i < len(opts)]
+    wrong = [i for i in range(len(opts)) if i not in right]
+    if not right or not wrong:
+        return []
+    length = [len(o.strip()) for o in opts]
+    r_len, w_len = [length[i] for i in right], [length[i] for i in wrong]
+    issues = []
+    if q["type"] == "sc":
+        if r_len[0] > 1.3 * max(w_len) and r_len[0] - max(w_len) >= 15:
+            issues.append("Richtige Antwort deutlich am längsten")
+    else:
+        avg_r, avg_w = sum(r_len) / len(r_len), sum(w_len) / len(w_len)
+        if (avg_r > 1.35 * avg_w and avg_r - avg_w >= 15) or min(r_len) - max(w_len) >= 10:
+            issues.append("Richtige Antworten deutlich länger als die falschen")
+    abs_wrong = sum(1 for i in wrong if ABSOLUTE.search(opts[i]))
+    if abs_wrong >= 2 and not any(ABSOLUTE.search(opts[i]) for i in right):
+        issues.append("Signalwörter (z. B. „immer“, „nie“) nur in falschen Antworten")
+    return issues
 
 
 def _valid(q: dict, want: str) -> bool:
@@ -291,7 +329,8 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
     out = []
     for i, r in enumerate(requests, start=1):
         q = by_req.get(i)
-        if not q:
+        issues = option_issues(q) if q else []
+        if not q or (issues and not r.get("lenient")):  # Form verrät die Antwort → neu erzeugen lassen
             out.append(None)
             continue
         shuffle_options(q)
@@ -302,6 +341,8 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
                   "explanation": q["explanation"].strip(), "sample_answer": q["sample_answer"].strip(),
                   "key_points": q["key_points"], "number_answer": q["number_answer"].strip(),
                   "calc": q["calc"], "slides": r["mt"].get("slides", []), "created_at": now_iso(), "used_in": []}
+        if issues:
+            stored["option_flag"] = issues  # trotz zweitem Versuch auffällig → in „Fragen prüfen“ zum Überarbeiten
         data.setdefault("questions", []).append(stored)
         out.append(stored)
     save_module(module_id)

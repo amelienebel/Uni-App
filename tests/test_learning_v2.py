@@ -625,14 +625,16 @@ def test_question_feedback_corrects_and_regrades(monkeypatch):
     monkeypatch.setattr(ai, "complete_json", _fake_questions)
     session = sessions.start_check(cfg, "invfin", lec, {})
     idx = next(i for i, it in enumerate(session["items"]) if it["type"] == "sc")
-    sessions.submit(cfg, "invfin", session, idx, [2])
+    right = sessions.question(data, session["items"][idx]["question_id"])["correct_indices"][0]
+    wrong = (right + 1) % 4  # Optionen sind gemischt
+    sessions.submit(cfg, "invfin", session, idx, [wrong])
     assert session["items"][idx]["correct"] is False
     monkeypatch.setattr(ai, "complete_json", lambda *a, **k: {
-        "error_confirmed": True, "reply": "Stimmt, C ist richtig.", "correct_indices": [2], "number_answer": "",
+        "error_confirmed": True, "reply": "Stimmt, C ist richtig.", "correct_indices": [wrong], "number_answer": "",
         "sample_answer": "", "explanation": "Neu.", "option_notes": []})
     entry = sessions.question_feedback(cfg, "invfin", session, idx, sessions.FEEDBACK_KINDS[0], "C ist richtig")
     q = sessions.question(data, session["items"][idx]["question_id"])
-    assert entry["confirmed"] and q["correct_indices"] == [2] and q["retired"] and q["corrected"]
+    assert entry["confirmed"] and q["correct_indices"] == [wrong] and q["retired"] and q["corrected"]
     assert session["items"][idx]["correct"] is True  # neu gewertet
     mt_id = session["items"][idx]["minitopic_id"]
     assert any("C ist richtig" in n for n in sessions.feedback_notes(data, mt_id))
@@ -1108,3 +1110,64 @@ def test_module_steps_without_checks():
     steps = progress.lecture_steps(cfg, module, data, lec, exs, {})
     assert [s[0] for s in steps] == ["Nacharbeit", "Übungsblatt"]
     assert steps[0][2] == ("lecture", "nachbereitet")  # Upload noch offen → Upload-Reiter
+
+
+def test_focus_suggestion_never_overrides_user(monkeypatch):
+    from utils import ai, focus, storage
+
+    data = storage.load_module("invfin")
+    mts = [{"id": f"f{i}", "title": f"MT {i}", "importance": "normal"} for i in range(3)]
+    data["topics"] = {"vl:1": {"topics": [{"id": "t", "title": "Kapitalwert", "minitopics": mts}]}}
+    storage.save_module("invfin")
+    assert not focus.needs_suggestion(data)  # ohne Analyse kein Vorschlag
+    focus.save_analysis("invfin", "Kapitalwert kam in jeder Altklausur dran.")
+    focus.set_level("invfin", "f1", "raus")  # Klick der Nutzerin
+    data = storage.load_module("invfin")
+    assert focus.needs_suggestion(data)
+    monkeypatch.setattr(ai, "complete_json", lambda *a, **k: {"items": [
+        {"mt": 1, "level": "altklausur"}, {"mt": 2, "level": "altklausur"}, {"mt": 3, "level": "blatt"}]})
+    focus.suggest("invfin")
+    data = storage.load_module("invfin")
+    assert focus.level(data, mts[0]) == "altklausur" and focus.level(data, mts[2]) == "blatt"
+    assert focus.level(data, mts[1]) == "raus" and focus.weight(data, mts[1]) == 0  # Klick bleibt
+    assert not focus.needs_suggestion(data)  # gleiche Analyse → keine neue KI-Anfrage
+    focus.reset_level("invfin", "f1")
+    data = storage.load_module("invfin")
+    assert focus.level(data, mts[1]) == "altklausur"  # zurück zum Vorschlag
+    focus.save_analysis("invfin", "Neue Analyse")
+    assert focus.needs_suggestion(storage.load_module("invfin"))
+
+
+def test_option_issues_detect_telltale_answers(monkeypatch):
+    from utils import question_bank as qb
+
+    long_right = {"type": "sc", "options": ["Kurz A", "Kurz B", "Kurz C",
+                                            "Die ausführliche und präzise richtige Antwort mit Details"],
+                  "correct_indices": [3]}
+    assert qb.option_issues(long_right)
+    even = {"type": "sc", "options": ["Erhöht den Kapitalwert", "Senkt den Kapitalwert", "Ändert nichts daran",
+                                      "Verdoppelt den Wert"], "correct_indices": [1]}
+    assert not qb.option_issues(even)
+    signal = {"type": "mc", "options": ["Gilt immer", "Gilt nie", "Gilt meist so", "Gilt oft"],
+              "correct_indices": [2, 3]}
+    assert any("Signalwörter" in s for s in qb.option_issues(signal))
+    assert not qb.option_issues({"type": "num", "options": []})
+    # wiederverwendet werden nur unauffällige Fragen
+    data = {"questions": [{"id": "q1", "minitopic_id": "m", "type": "sc", "used_in": [], "option_flag": ["x"]}]}
+    assert qb.reusable(data, "m", "sc", 5, {}) is None
+
+
+def test_focus_tab_opens():
+    from utils import focus, storage
+    from views.common import PAGES
+
+    data = storage.load_module("invfin")
+    mts = [{"id": "f0", "title": "Kapitalwert", "importance": "normal", "slides": [2]}]
+    data["topics"] = {"vl:1": {"topics": [{"id": "t", "title": "Kapitalwert", "minitopics": mts}]}}
+    storage.save_module("invfin")
+    focus.save_analysis("invfin", "Kapitalwert in jeder Altklausur")
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.session_state["nav"] = PAGES["module"]
+    at.session_state["nav_module"] = "invfin"
+    _run(at)
+    assert any(b.label == "Fokus aus Analyse vorschlagen" for b in at.button)

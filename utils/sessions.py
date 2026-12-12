@@ -465,6 +465,8 @@ def build(cfg: dict, module_id: str, kind: str, slots: list[dict], settings: dic
     for attempt in range(2):
         if not requests:
             break
+        for r in requests:  # zweiter Versuch: auch Fragen mit auffälligen Optionen nehmen (markiert)
+            r["lenient"] = attempt > 0
         fresh = generate_batched(cfg, module_id, requests, settings, names, progress)
         data = load_module(module_id)
         still = []

@@ -10,7 +10,7 @@ from utils import planner, units
 from utils.config import get_module
 from utils.storage import (days_until_exam, get_exam_date, load_module)
 from views.common import MODULE_TABS, micon
-from views.module_tabs import ablauf, definitions_tab, files, exercise_page, learn, lecture_page
+from views.module_tabs import ablauf, definitions_tab, exercise_page, files, focus_tab, learn, lecture_page
 
 TABS = MODULE_TABS
 
@@ -81,7 +81,9 @@ def render(cfg: dict, module_id: str) -> None:
     with tabs[1]:
         learn.render(cfg, module, lecs, exs)
     with tabs[2]:
-        definitions_tab.render(cfg, module, lecs, exs)
+        focus_tab.render(cfg, module, lecs)
     with tabs[3]:
+        definitions_tab.render(cfg, module, lecs, exs)
+    with tabs[4]:
         files.all_files(cfg, module_id)
     _stats(module, data)

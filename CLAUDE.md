@@ -251,6 +251,14 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Legende `STATUS_LABELS`, Chips zeigen „x/3 Punkte“. **Tagesziel** `mastery.answered_on` (Quiz-Antworten heute,
   `DAILY_GOAL` 5): Zähler auf Quiz-Seite, Heute („Quiz heute“, Knöpfe je Modul) und in der Seitenleiste. Modul-Ablauf:
   nur noch Pillen „Nacharbeit“ · „Übungsblatt“. Timer-Art der Sessions „Quiz“ (Gruppe „Quiz“ in `common.GROUPS`).
+- **E5 (fertig):** Modul-Reiter „Fokus“ (`views/module_tabs/focus_tab.py`, `utils/focus.py`): Textfeld „Analyse“
+  (data["focus_analysis"] mit Hash), Knopf „Fokus aus Analyse vorschlagen“ (Haiku, nur aktiv, wenn Analyse geändert
+  oder neue Minithemen: `focus.needs_suggestion`), Tabelle aller Minithemen mit Stufe Altklausur / Aufgabenblatt /
+  Vorlesung / Raus (data["focus"][mt] = {level, by, ai_level}); Klick der Nutzerin = `by: user`, wird nie
+  überschrieben, „Von dir“ abwählen → zurück zum Vorschlag. Ohne Eintrag: Aufgabenblatt, wenn im Blatt, sonst
+  Vorlesung. Neue Fragen: Regel im Systemprompt, richtige Antwort nicht an Länge/Detailgrad/Signalwörtern erkennbar;
+  kostenlose Prüfung `question_bank.option_issues` → beim 1. Versuch neu erzeugen, beim 2. behalten mit `option_flag`
+  (wird nicht wiederverwendet, erscheint in „Fragen prüfen“).
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 

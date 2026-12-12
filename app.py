@@ -16,7 +16,7 @@ st.set_page_config(page_title="Amelies Lern-App", page_icon=":material/school:",
 from utils import ai, cloud_sync, storage  # noqa: E402  (set_page_config muss zuerst kommen)
 from utils.config import WEEKDAYS, get_module, get_secret, load_config, module_ids, module_label  # noqa: E402
 from views import (bulk_upload, cards_center, check_center, dashboard, exam_plan_view, module_view,  # noqa: E402
-                   quiz_center, session_ui, settings_view, time_view, today_view, training_center)
+                   notes_view, quiz_center, session_ui, settings_view, time_view, today_view, training_center)
 from utils import migration, planner  # noqa: E402
 from views.common import NAV_PAGES, PAGES, back_button, goto, micon, open_unit, track_history  # noqa: E402
 from utils import timelog, upload_debug  # noqa: E402
@@ -64,6 +64,8 @@ cfg = load_config()
 ids = module_ids(cfg)
 if planner.LEARNING_V2 and not st.session_state.get("_migrated"):
     for _err in migration.ensure_all(cfg):  # einmalig: Backup + Karten archivieren (ohne Datenverlust)
+        st.error(_err)
+    for _err in migration.ensure_umbau(cfg):  # einmalig: Backup + Notizen je Modul zusammenführen
         st.error(_err)
     st.session_state["_migrated"] = True
 # Nach einem Neuladen (z. B. nach längerer Pause) wieder auf derselben Seite landen: Seite/Modul/Einheit in der Adresse
@@ -517,5 +519,7 @@ elif page == PAGES["quiz"]:
     (training_center if planner.LEARNING_V2 else quiz_center).render(cfg)
 elif page == PAGES["time"]:
     time_view.render(cfg)
+elif page == PAGES["notes"]:
+    notes_view.render(cfg)
 else:
     settings_view.render(cfg)

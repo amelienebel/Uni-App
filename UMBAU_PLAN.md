@@ -1,6 +1,10 @@
 # Umsetzungsplan: Umbau der Lern-App (Quiz, Wissensstand, Fokus, Fristen, Kalender, Klausurvorbereitung)
 
-Stand: 12.12.2026 · Status: **Entwurf, wartet auf deine Freigabe** – es ist noch nichts am Code geändert.
+Stand: 12.12.2026 · Status: **freigegeben** (12.12.2026). Etappe 1 umgesetzt.
+
+**Deine Antworten:** F7 – Statistik: Dienstag der Woche nach der Donnerstags-Vorlesung. F9 – zweiter Durchgang der
+Übungsblätter startet am **26.12.2026**. F13 – noch offen (Erklärung gegeben, Entscheidung bis Etappe 8).
+Alle anderen Vorschläge (F1–F6, F8, F10–F12, F14–F20) angenommen.
 
 ---
 

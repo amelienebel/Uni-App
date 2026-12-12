@@ -66,12 +66,12 @@ def render(cfg: dict) -> None:
                                    load_settings()["learning"], state, breaks)
     todos += planner.generate_todos(cfg, modules_data, schedule, monday, sem_start, sem_end,
                                     load_settings()["learning"], breaks)
-    tomorrow = now + timedelta(days=1)
-    if planner.monday_of(tomorrow) != monday:  # Sonntag: morgen gehört zur nächsten Woche
-        todos += planner.generate_todos(cfg, modules_data, schedule, planner.monday_of(tomorrow), sem_start,
+    tomorrow, after = now + timedelta(days=1), now + timedelta(days=2)
+    if planner.monday_of(after) != monday:  # Samstag/Sonntag: morgen/übermorgen gehört zur nächsten Woche
+        todos += planner.generate_todos(cfg, modules_data, schedule, planner.monday_of(after), sem_start,
                                         sem_end, load_settings()["learning"], breaks)
-    todos += planner.custom_todos(state, end=tomorrow)
-    seen, open_todos, parked, next_day = set(), [], [], []
+    todos += planner.custom_todos(state, end=after)
+    seen, open_todos, parked, next_day, day_after = set(), [], [], [], []
     for t in todos:
         if t["key"] in seen or t["kind"] in ("Wiederholung", "Klausurvorbereitung"):
             continue
@@ -82,6 +82,8 @@ def render(cfg: dict) -> None:
             (parked if planner.is_parked(state, t["key"]) else open_todos).append(t)
         elif t["due"] == tomorrow:
             next_day.append(t)
+        elif t["due"] == after:
+            day_after.append(t)
     open_todos.sort(key=lambda t: (t["due"], t["module_id"] or "", t.get("step", 9)))
     new_min = int(load_settings()["learning"].get("new_per_day", sr.DEFAULT_NEW_PER_DAY))
     card_plan = {mid: sr.daily_plan(d["cards"], days_until_exam(mid), new_min) for mid, d in modules_data.items()}
@@ -127,9 +129,11 @@ def render(cfg: dict) -> None:
             group_header(name, len(items))
             for t in items:
                 _todo_row(cfg, t, modules_data, state, now, with_kind=name == NEXT_GROUP)
-        if next_day:
-            st.subheader(":material/event_upcoming: Morgen")
-            for name, items in grouped(next_day):
+        for title, items_of_day in (("Morgen", next_day), ("Übermorgen", day_after)):
+            if not items_of_day:
+                continue
+            st.subheader(f":material/event_upcoming: {title}")
+            for name, items in grouped(items_of_day):
                 group_header(name, len(items))
                 for t in items:
                     _todo_row(cfg, t, modules_data, state, now, with_kind=name == NEXT_GROUP)

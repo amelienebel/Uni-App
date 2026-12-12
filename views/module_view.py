@@ -8,10 +8,9 @@ import streamlit as st
 
 from utils import planner, units
 from utils.config import get_module
-from utils.storage import (days_until_exam, get_exam_date, load_module, load_todos,
-                           today)
+from utils.storage import (days_until_exam, get_exam_date, load_module)
 from views.common import MODULE_TABS, micon
-from views.module_tabs import ablauf, definitions_tab, files, exercise_page, learn, lecture_page, notes
+from views.module_tabs import ablauf, definitions_tab, files, exercise_page, learn, lecture_page
 
 TABS = MODULE_TABS
 
@@ -46,14 +45,9 @@ def _stats(module: dict, data: dict) -> None:
 
 
 def _header(cfg: dict, module: dict, data: dict, lecs: list[dict], exs: list[dict]) -> None:
-    from views import progress
-
     module_id = module["id"]
     with st.container(key=f"modhead_{module_id}"):
         st.title(f"{micon(module)} {module['name']}")
-    if planner.LEARNING_V2:
-        progress.week_board(cfg, module, data, lecs, exs, load_todos(), planner.monday_of(today()), key="mod",
-                            with_title=False)
 
 
 def render(cfg: dict, module_id: str) -> None:
@@ -90,6 +84,4 @@ def render(cfg: dict, module_id: str) -> None:
         definitions_tab.render(cfg, module, lecs, exs)
     with tabs[3]:
         files.all_files(cfg, module_id)
-    with tabs[4]:
-        notes.render(cfg, module_id)
     _stats(module, data)

@@ -40,7 +40,8 @@ def backup_dir_name(now: datetime | None = None) -> str:
     return BACKUP_PREFIX + (now or datetime.now()).strftime("%Y-%m-%d_%H-%M-%S")
 
 
-def make_backup(name: str | None = None) -> str:
+def make_backup(name: str | None = None,
+                reason: str = "Backup vor der Umstellung auf Vorlesungs-Check und Wochentraining") -> str:
     """Kopiert alle Lerndaten-Dateien (ohne PDFs/Bilder, die unverändert bleiben) in einen Backup-Ordner.
     Gibt den Ordner relativ zu data/ zurück."""
     name = name or backup_dir_name()
@@ -59,7 +60,7 @@ def make_backup(name: str | None = None) -> str:
     marker = target / "INFO.json"
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"created_at": storage.now_iso(), "files": [r.as_posix() for _, r in files],
-                                  "reason": "Backup vor der Umstellung auf Vorlesungs-Check und Wochentraining"},
+                                  "reason": reason},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     cloud_sync.notify_changed(marker)
     return f"backups/{name}"
@@ -108,6 +109,86 @@ def ensure_all(cfg: dict) -> list[str]:
             data.clear()
             data.update(snapshot)
             errors.append(f"{module_id}: Umstellung abgebrochen ({exc}). Deine Daten sind unverändert; "
+                          f"Backup unter data/{backup}.")
+            continue
+        storage.save_module(module_id)
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# Umbau 3 (Quiz, Notizen-Reiter, …): Backup + nur neue Felder, alte Daten bleiben unverändert
+# ---------------------------------------------------------------------------
+
+UMBAU_VERSION = 3
+UMBAU_PREFIX = "vor-umbau-3_"
+
+
+def needs_umbau(data: dict) -> bool:
+    return int(data.get("umbau_version", 0)) < UMBAU_VERSION
+
+
+def _filled(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def merged_notes(data: dict) -> str:
+    """Alle Notizen eines Moduls zu einem Text: Organisatorisches, freie Notizen, ältere Kapitel-Notizen."""
+    from utils.storage import chapter_number
+
+    parts = []
+    general = data.get("general_notes") or {}
+    for field in ("todo", "text"):
+        if _filled(general.get(field)):
+            parts.append(general[field].strip())
+    chapters = {ch["id"]: ch for ch in data.get("chapters", [])}
+    for chapter_id, old in (data.get("notes") or {}).items():
+        if not isinstance(old, dict):
+            continue
+        fields = [(k, label) for k, label in (("text", ""), ("emphasized", "Sehr wichtig"),
+                                              ("briefly", "Nicht so wichtig"), ("examples", "Beispiele"))
+                  if _filled(old.get(k))]
+        if not fields:
+            continue
+        ch = chapters.get(chapter_id)
+        title = f"Kap. {chapter_number(data, chapter_id)}: {ch['title']}" if ch else chapter_id
+        block = [f"**{title}**"] + [(f"{label}: " if label else "") + old[k].strip() for k, label in fields]
+        parts.append("\n\n".join(block))
+    return "\n\n".join(parts)
+
+
+def _umbau_fingerprint(data: dict) -> str:
+    """Prüfsumme über alles außer den Feldern, die der Umbau neu anlegt."""
+    rest = {k: v for k, v in data.items() if k not in ("notes_merged", "umbau_version")}
+    return hashlib.sha256(json.dumps(rest, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+def umbau_data(data: dict) -> dict:
+    before = _umbau_fingerprint(data)
+    if "notes_merged" not in data:
+        data["notes_merged"] = {"text": merged_notes(data), "updated_at": storage.now_iso(), "migrated": True}
+    if _umbau_fingerprint(data) != before:
+        raise MigrationError("Prüfwerte stimmen nicht überein.")
+    data["umbau_version"] = UMBAU_VERSION
+    return data
+
+
+def ensure_umbau(cfg: dict) -> list[str]:
+    """Einmalig: Backup aller Lerndaten, dann je Modul nur neue Felder ergänzen (z. B. zusammengeführte Notizen)."""
+    pending = [m["id"] for m in cfg["modules"] if needs_umbau(storage.load_module(m["id"]))]
+    if not pending:
+        return []
+    backup = make_backup(UMBAU_PREFIX + datetime.now().strftime("%Y-%m-%d_%H-%M-%S"),
+                         reason="Backup vor dem Umbau (Quiz, Notizen-Reiter, Fristen, Kalender)")
+    errors = []
+    for module_id in pending:
+        data = storage.load_module(module_id)
+        snapshot = json.loads(json.dumps(data, default=str))
+        try:
+            umbau_data(data)
+        except Exception as exc:  # noqa: BLE001 – nie halb umgebaut speichern
+            data.clear()
+            data.update(snapshot)
+            errors.append(f"{module_id}: Umbau abgebrochen ({exc}). Deine Daten sind unverändert; "
                           f"Backup unter data/{backup}.")
             continue
         storage.save_module(module_id)

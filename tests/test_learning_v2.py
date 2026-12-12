@@ -735,7 +735,7 @@ def test_week_boards_show_cycle_and_stuck_steps():
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
     at.session_state["nav"] = PAGES["week"]
     _run(at)
-    assert any(b.key and b.key.startswith("bdhead_mathe_") for b in at.button)
+    assert not any(b.key and b.key.startswith("bdhead_") for b in at.button)  # Modul-Blöcke entfernt (Umbau 3)
 
 
 def test_vwl_tutorial_sheets_units_and_todos():

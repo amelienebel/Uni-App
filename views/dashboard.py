@@ -300,11 +300,6 @@ def render(cfg: dict) -> None:
         except (KeyError, ValueError):
             continue
 
-    if planner.LEARNING_V2:  # je Modul: wo stehe ich im Wochenablauf (Upload bis Wochentraining)
-        from views import progress
-
-        progress.week_boards(cfg, monday, key=f"w{monday:%Y%m%d}")
-
     # Stundenplan nur noch auf „Heute“ – hier nur Klausuren und Kalender-Hinweise der Woche
     for day in days:
         notes = [f"Klausur {get_module(cfg, mid)['short']}" for mid in modules_data if get_exam_date(mid) == day]

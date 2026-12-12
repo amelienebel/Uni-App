@@ -215,6 +215,16 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   To-do-Schlüssel einmalig (`lecture_moves` in den Moduldaten); `planner.lecture_cancelled` blendet Vorlesungstermine
   ohne Eintrag im Kursplan auf „Heute“ aus.
 
+## Umbau 3 (Plan: `UMBAU_PLAN.md`, freigegeben 12.12.2026, in Etappen)
+- **E1 (fertig):** `migration.ensure_umbau` (einmal, `umbau_version = 3`): Backup nach `data/backups/vor-umbau-3_<Zeit>/`,
+  dann nur neue Felder (Prüfsumme über alle alten Felder, sonst nichts speichern). Notizen je Modul zusammengeführt in
+  `notes_merged` (`general_notes` todo/text + alte Kapitel-Notizen `data["notes"]`; Originale bleiben) → eigene Seite
+  `PAGES["notes"]` (`views/notes_view.py`), Modul-Reiter „Notizen“ entfernt (`views/module_tabs/notes.py` bleibt
+  ungenutzt). Wochenablauf-Karten aus Wochenübersicht und Modulkopf entfernt (Code in `progress.py` bleibt).
+  Heute: nach „Morgen“ auch „Übermorgen“. Tests: `tests/test_umbau.py`.
+- Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
+  26.12.2026; Drag & Drop im Kalender (F13) noch offen; alle übrigen Vorschläge im Plan angenommen.
+
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als
   Maßstab ein (`learning.exam_style_material`), was relevant ist. Kurze Karten, Anzahl nach Ermessen (keine feste

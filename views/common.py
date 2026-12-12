@@ -20,6 +20,7 @@ PAGES = {
     "cards": ":material/fact_check: Checks" if _V2 else ":material/style: Karteikarten",
     "quiz": ":material/fitness_center: Wochentraining" if _V2 else ":material/quiz: Quiz",
     "examplan": ":material/event_note: Klausur-Lernplan",
+    "notes": ":material/sticky_note_2: Notizen",
     # "bulk": ":material/cloud_upload: Bulk-Upload",  archiviert (views/bulk_upload.py bleibt erhalten)
     "settings": ":material/settings: Einstellungen",
     "time": ":material/timer: Lernzeit",
@@ -29,8 +30,7 @@ NAV_PAGES = list(PAGES.values())
 
 MODULE_TABS = [":material/view_timeline: Ablauf",
                ":material/insights: Wissensstand" if _V2 else ":material/school: Lernen & Klausur",
-               ":material/library_books: Definitionen", ":material/folder_open: Dateien",
-               ":material/sticky_note_2: Notizen"]
+               ":material/library_books: Definitionen", ":material/folder_open: Dateien"]
 LECTURE_TAB = {"files": ":material/folder_open: Dateien", "vorbereitet": ":material/menu_book: Vorbereiten",
                "nachbereitet": ":material/upload_file: Upload" if _V2 else ":material/edit_note: Nachbereiten",
                "nacharbeit": ":material/forum: Nacharbeit", "check": ":material/fact_check: Checks",

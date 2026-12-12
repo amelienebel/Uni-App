@@ -1171,3 +1171,38 @@ def test_focus_tab_opens():
     at.session_state["nav_module"] = "invfin"
     _run(at)
     assert any(b.label == "Fokus aus Analyse vorschlagen" for b in at.button)
+
+
+def test_question_review_propose_accept_keeps_old(monkeypatch):
+    from utils import ai, storage
+    from utils import question_review as qr
+    from views.common import PAGES
+
+    data = storage.load_module("invfin")
+    bad = {"id": "qa", "minitopic_id": "m", "type": "sc", "question": "Was ist der Kapitalwert?",
+           "options": ["Kurz", "Knapp", "Klein", "Die Summe aller abgezinsten Zahlungen abzüglich der Auszahlung"],
+           "correct_indices": [3], "option_notes": ["f", "f", "f", "r"], "used_in": []}
+    ok = {"id": "qb", "minitopic_id": "m", "type": "sc", "question": "?", "options": ["Steigt", "Sinkt", "Bleibt"],
+          "correct_indices": [0], "option_notes": [], "used_in": []}
+    data["questions"] = [bad, ok]
+    storage.save_module("invfin")
+    assert [q["id"] for q in qr.flagged(data)] == ["qa"]
+    new_opts = ["Summe der Einzahlungen ohne Abzinsung", "Summe der Auszahlungen inklusive Abzinsung",
+                "Differenz der Zahlungen ohne Abzinsung", "Summe der Barwerte abzüglich Anfangsauszahlung"]
+    monkeypatch.setattr(ai, "complete_json", lambda *a, **k: {"items": [
+        {"nr": 1, "options": new_opts, "option_notes": ["Falsch: …", "Falsch: …", "Falsch: …", "Richtig: …"]}]})
+    assert qr.propose("invfin", ["qa"]) == 1
+    data = storage.load_module("invfin")
+    assert data["questions"][0]["options"] == bad["options"]  # erst nach Klick geändert
+    assert "qa" in qr.pending(data) and not qr.pending(data)["qa"]["remaining"]
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.session_state["nav"] = PAGES["settings"]
+    at.session_state["qr_module"] = "invfin"
+    _run(at)
+    at.button(key="qr_ok_qa").click()
+    _run(at)
+    storage.reload_all()
+    data = storage.load_module("invfin")
+    q = data["questions"][0]
+    assert q["options"] == new_opts and q["options_before"][0]["options"] == bad["options"]
+    assert q["correct_indices"] == [3] and not qr.flagged(data)

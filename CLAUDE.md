@@ -259,6 +259,11 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Vorlesung. Neue Fragen: Regel im Systemprompt, richtige Antwort nicht an Länge/Detailgrad/Signalwörtern erkennbar;
   kostenlose Prüfung `question_bank.option_issues` → beim 1. Versuch neu erzeugen, beim 2. behalten mit `option_flag`
   (wird nicht wiederverwendet, erscheint in „Fragen prüfen“).
+- **E6 (fertig):** Einstellungen → Reiter „Fragen prüfen“ (`views/review_view.py`, `utils/question_review.py`): je
+  Modul auffällige Auswahlfragen ohne KI (`option_issues` oder `option_flag`), Knopf „Vorschläge erstellen“ (Sonnet,
+  Pakete à 8, nur Optionen + option_notes umformuliert, gleiche Anzahl/Reihenfolge/richtige Positionen) →
+  data["question_reviews"][qid] (status proposed/accepted/discarded); Bisher/Vorschlag nebeneinander, Übernehmen /
+  Verwerfen / Alle übernehmen; alte Fassung bleibt in q["options_before"]. Nichts ändert sich ohne Klick.
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 

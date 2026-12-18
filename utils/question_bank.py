@@ -100,8 +100,65 @@ def session_counter(data: dict) -> int:
     return int(data.get("session_counter", 0))
 
 
+REUSE_DAYS = 14     # Teil 2: eine Frage kommt wieder, wenn seit ihrem letzten Einsatz 14 Tage vergangen sind …
+REUSE_ANSWERS = 20  # … oder 20 andere Fragen des Moduls beantwortet wurden
+
+
+def blocked(q: dict) -> bool:
+    """Gemeldete oder auffällige Fragen kommen nie wieder (auch im neuen System)."""
+    return bool(q.get("option_flag") or q.get("reported")
+                or any(f.get("kind") != "Sonstiges" for f in q.get("feedback") or []))
+
+
+def answer_counter(data: dict) -> int:
+    """Laufende Zahl beantworteter Fragen des Moduls (aus den Sessions, nichts extra gespeichert)."""
+    return sum(1 for s in data.get("sessions", []) for it in s.get("items", []) if it.get("self"))
+
+
+def _last_use(data: dict) -> dict[str, tuple[str, int]]:
+    """Frage → (Datum, Antwortzähler) ihres letzten Einsatzes, aus den gespeicherten Sessions."""
+    out: dict[str, tuple[str, int]] = {}
+    n = 0
+    for s in data.get("sessions", []):
+        day = (s.get("started_at") or "")[:10]
+        for it in s.get("items", []):
+            out[it["question_id"]] = (day, n)
+            if it.get("self"):
+                n += 1
+    return out
+
+
+def reusable_v2(data: dict, mt_id: str, qtype: str, settings: dict, exclude: set[str] | None = None,
+                today: str | None = None) -> dict | None:
+    """Teil 2: Frage frei, wenn 14 Tage seit dem letzten Einsatz oder 20 andere Antworten im Modul dazwischen.
+    Keine Obergrenze mehr für die Zahl der Einsätze; gemeldete/auffällige Fragen bleiben draußen."""
+    from datetime import date, timedelta
+
+    exclude = exclude or set()
+    limit = max_calc(settings)
+    today = today or date.today().isoformat()
+    cut = (date.fromisoformat(today) - timedelta(days=REUSE_DAYS)).isoformat()
+    last = _last_use(data)
+    count = answer_counter(data)
+    candidates = []
+    for q in data.get("questions", []):
+        if q["minitopic_id"] != mt_id or q["type"] != qtype or q["id"] in exclude or blocked(q) \
+                or CALC_RANK.get(q.get("calc", "keins"), 0) > limit:
+            continue
+        used = last.get(q["id"])
+        if used and not (used[0] <= cut or count - used[1] >= REUSE_ANSWERS):
+            continue
+        candidates.append(q)
+    candidates.sort(key=lambda q: (last.get(q["id"], ("", -1)), len(q.get("used_in", []))))
+    return candidates[0] if candidates else None
+
+
 def reusable(data: dict, mt_id: str, qtype: str, session_no: int, settings: dict,
              exclude: set[str] | None = None) -> dict | None:
+    from utils import points
+
+    if points.active(data):
+        return reusable_v2(data, mt_id, qtype, settings, exclude)
     exclude = exclude or set()
     limit = max_calc(settings)
     candidates = [q for q in data.get("questions", []) if q["minitopic_id"] == mt_id and q["type"] == qtype
@@ -113,9 +170,10 @@ def reusable(data: dict, mt_id: str, qtype: str, session_no: int, settings: dict
     return candidates[0] if candidates else None
 
 
-def mark_used(q: dict, session_no: int) -> None:
+def mark_used(q: dict, session_no: int, keep: bool = False) -> None:
+    """keep = neues Punktesystem: keine Obergrenze, die Frage wird nicht ausgemustert."""
     q.setdefault("used_in", []).append(session_no)
-    if len(q["used_in"]) >= MAX_USES:
+    if not keep and len(q["used_in"]) >= MAX_USES:
         q["retired"] = True
 
 
@@ -187,7 +245,17 @@ QUESTIONS_SCHEMA = ai._obj({"questions": {"type": "array", "items": ai._obj({
     "options": {"type": "array", "items": ai._STR}, "correct_indices": {"type": "array", "items": ai._INT},
     "option_notes": {"type": "array", "items": ai._STR}, "hints": {"type": "array", "items": ai._STR},
     "explanation": ai._STR, "sample_answer": ai._STR, "key_points": {"type": "array", "items": ai._STR},
-    "number_answer": ai._STR, "calc": {"type": "string", "enum": list(CALC_RANK)}})}})
+    "number_answer": ai._STR, "calc": {"type": "string", "enum": list(CALC_RANK)},
+    "option_mts": {"type": "array", "items": ai._INT}, "also_tests": {"type": "array", "items": ai._INT}})}})
+
+MULTI_RULE = """
+Mehrere Minithemen in einer Frage (nur wenn eine Zeile „Darf mitprüfen“ enthält):
+- Hauptminithema = M0 (das Minithema der Zeile). Die anderen sind M1, M2 … in der genannten Reihenfolge.
+- Nur dann mitprüfen, wenn es fachlich natürlich ist (so wie es die Klausur auch tut); sonst nur M0.
+- mc: option_mts = für JEDE der 5 Aussagen in derselben Reihenfolge die Nummer des Minithemas (0 = M0, 1 = M1 …),
+  das die Aussage prüft. Mindestens zwei Aussagen zu M0.
+- sc: also_tests = Nummern der mitgeprüften Minithemen (ohne 0), sonst leer; option_mts leer.
+- Ohne „Darf mitprüfen“: option_mts und also_tests leer."""
 
 
 def _lecture_hints(data: dict, lec_ids: list[str], lec_names: dict[str, str]) -> str:
@@ -267,6 +335,55 @@ def _valid(q: dict, want: str) -> bool:
     return bool(q["sample_answer"].strip())
 
 
+def _multi_ok(q: dict, r: dict) -> bool:
+    """Mit „Darf mitprüfen“: bei Multiple Choice muss jede Aussage ihr Minithema nennen (sonst neu erzeugen)."""
+    extra = r.get("extra") or []
+    if not extra or q["type"] != "mc":
+        return True
+    marks = q.get("option_mts") or []
+    return len(marks) == len(q["options"]) and all(0 <= k <= len(extra) for k in marks) and marks.count(0) >= 2
+
+
+def _store_mts(stored: dict, q: dict, r: dict) -> None:
+    """Neues Fragenformat (Teil 2): minitopic_ids, main_mt und bei Multiple Choice option_mts (je Aussage)."""
+    extra = r.get("extra") or []
+    ids = [r["mt"]["id"]] + [x["id"] for x in extra]
+    stored["main_mt"] = r["mt"]["id"]
+    if stored["type"] == "mc" and extra:
+        marks = [ids[k] for k in q.get("option_mts_shuffled", q.get("option_mts") or [])]
+        stored["option_mts"] = marks
+        stored["minitopic_ids"] = [i for i in ids if i in marks]
+    elif stored["type"] == "sc" and extra:
+        stored["minitopic_ids"] = [ids[0]] + [ids[k] for k in dict.fromkeys(q.get("also_tests") or [])
+                                              if 1 <= k <= len(extra)]
+    else:
+        stored["minitopic_ids"] = [ids[0]]
+
+
+def question_mts(q: dict) -> list[str]:
+    """Alle Minithemen einer Frage (alte Fragen: nur ihr eines)."""
+    return list(q.get("minitopic_ids") or [q["minitopic_id"]])
+
+
+def scored_mts(q: dict, picked, correct) -> list[tuple[str, object, bool]]:
+    """Wertung je Minithema: [(mt_id, richtig?, volle Punkte?)].
+    Multiple Choice: richtig für ein Minithema, wenn alle seine Aussagen richtig gesetzt sind (volle Punkte je MT).
+    Single Choice: Hauptminithema volle Punkte, mitgeprüfte Minithemen halbe."""
+    ids = question_mts(q)
+    main = q.get("main_mt") or q["minitopic_id"]
+    if len(ids) <= 1 or correct not in (True, False):
+        return [(main, correct, True)]
+    if q["type"] == "mc" and q.get("option_mts"):
+        chosen, right = set(picked or []), set(q.get("correct_indices") or [])
+        out = []
+        for mt_id in ids:
+            idx = [k for k, m in enumerate(q["option_mts"]) if m == mt_id]
+            if idx:
+                out.append((mt_id, all((k in chosen) == (k in right) for k in idx), True))
+        return out or [(main, correct, True)]
+    return [(main, correct, True)] + [(m, correct, False) for m in ids if m != main]
+
+
 def shuffle_options(q: dict) -> None:
     """Optionen (mit option_notes) zufällig mischen – so steht die richtige Single-Choice-Antwort auf jeder der 4
     Positionen mit 25 % (die KI setzt sie sonst gehäuft auf A)."""
@@ -281,6 +398,9 @@ def shuffle_options(q: dict) -> None:
         q["option_notes"] = [notes[j] for j in perm]
     new_pos = {old: k for k, old in enumerate(perm)}
     q["correct_indices"] = sorted({new_pos[i] for i in q.get("correct_indices", []) if i in new_pos})
+    marks = q.get("option_mts") or []
+    if len(marks) == n:
+        q["option_mts_shuffled"] = [marks[j] for j in perm]
 
 
 def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, lec_names: dict[str, str]) -> list[dict]:
@@ -306,6 +426,7 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
         from utils.mastery import exercise_hits
 
         tasks = [t for h in exercise_hits(data, mt) for t in h.get("tasks", [])][:4]
+        extra = r.get("extra") or []
         lines.append(f"[{i}] type={r['type']}" + (f" · richtige={r['n_correct']}" if r.get("n_correct") else "")
                      + f" · Minithema: {mt['title']} (Thema: {mt['topic']}; "
                      f"{lec_names.get(mt['lecture_id'], '')}) · Art: {mt.get('kind', 'wissen')}\n"
@@ -314,17 +435,22 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
                      + (f"\n    Feedback der Studentin zu früheren Fragen (beachten!): {' | '.join(notes)}"
                         if notes else "")
                      + (f"\n    Kam im Übungsblatt dran (klausurrelevant – im Stil dieser Aufgaben fragen): "
-                        f"{' | '.join(tasks)}" if tasks else ""))
+                        f"{' | '.join(tasks)}" if tasks else "")
+                     + ("\n    Darf mitprüfen: " + " · ".join(
+                         f"M{k} {x['title']} ({x.get('summary', '')[:160]})" for k, x in enumerate(extra, start=1))
+                        if extra else ""))
     lec_ids = sorted({r["mt"]["lecture_id"] for r in requests})
     prompt = QUESTIONS_USER.format(exam_format=exam_format(module)["label"], calc=calc_rule(settings),
                                    hints=_lecture_hints(data, lec_ids, lec_names), requests="\n".join(lines),
-                                   material=_material(data, [r["mt"] for r in requests]))
+                                   material=_material(data, [r["mt"] for r in requests]
+                                                     + [x for r in requests for x in r.get("extra") or []]))
     # Regeln + Stilprofil im Systemprompt: bleibt je Modul gleich und wird deshalb gecacht
-    system = QUESTIONS_SYSTEM + f"\n\n<klausurstil_profil>\n{style}\n</klausurstil_profil>"
+    system = QUESTIONS_SYSTEM + MULTI_RULE + f"\n\n<klausurstil_profil>\n{style}\n</klausurstil_profil>"
     result = ai.complete_json(prompt, QUESTIONS_SCHEMA, system=system, max_tokens=48000, task="questions")
     by_req: dict[int, dict] = {}
     for q in result.get("questions", []):
-        if 1 <= q["req"] <= len(requests) and q["req"] not in by_req and _valid(q, requests[q["req"] - 1]["type"]):
+        if 1 <= q["req"] <= len(requests) and q["req"] not in by_req and _valid(q, requests[q["req"] - 1]["type"]) \
+                and _multi_ok(q, requests[q["req"] - 1]):
             by_req[q["req"]] = q
     out = []
     for i, r in enumerate(requests, start=1):
@@ -341,6 +467,7 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
                   "explanation": q["explanation"].strip(), "sample_answer": q["sample_answer"].strip(),
                   "key_points": q["key_points"], "number_answer": q["number_answer"].strip(),
                   "calc": q["calc"], "slides": r["mt"].get("slides", []), "created_at": now_iso(), "used_in": []}
+        _store_mts(stored, q, r)
         if issues:
             stored["option_flag"] = issues  # trotz zweitem Versuch auffällig → in „Fragen prüfen“ zum Überarbeiten
         data.setdefault("questions", []).append(stored)

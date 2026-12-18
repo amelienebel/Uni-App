@@ -1,4 +1,4 @@
-# Umsetzungsplan Teil 2 (18.12.2026, Etappe 1 freigegeben und umgesetzt)
+# Umsetzungsplan Teil 2 (18.12.2026, Etappen 1 und 2 umgesetzt)
 
 Nichts davon ist umgesetzt. Offene Fragen stehen am Ende (F1 bis F24). Wo ich eine Antwort brauche, steht im Text
 „→ F…“. Wo ein Vorschlag von mir steht, gilt er nur, wenn du ihn freigibst.
@@ -10,7 +10,7 @@ Nichts davon ist umgesetzt. Offene Fragen stehen am Ende (F1 bis F24). Wo ich ei
 - F3: „Vorbereiten“ für ExRW ab 11.01.; Review Session 08.02. ohne. Q&A-/Wiederholungstermine aller Module ohne
   Nacharbeit (`no_review`: ExRW 08.02., I&F 19.01., VWL 02.02.). F4: intern Art „Nacharbeit“.
 - F5: VWL-Tutoriumsblätter 9 → 28.12., 10 → 04.01., 11 → 25.01., 12 → 01.02., 13 → 06.02.
-- F6: offen (Rückfrage, Erklärung im Chat). F7: Mindestgewicht Faktor × 0,5. F8: Verfall nur für Themen auf oder über
+- F6: Tipp ohne Einfluss – nur Einschätzung und richtig/falsch zählen. F7: Mindestgewicht Faktor × 0,5. F8: Verfall nur für Themen auf oder über
   dem Ziel, ab der Umstellung. F9: ja.
 - F10: Leiter bleibt; ExRW mehr Single Choice, Mathe mehr Multiple Choice.
 - F11: vorläufig Altklausur = 1, Blatt = 2, Vorlesung = 3, Raus = Streichen, bis der Import ersetzt.

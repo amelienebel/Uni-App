@@ -6,7 +6,7 @@ from datetime import date
 
 import streamlit as st
 
-from utils import exam_prep, focus, mastery, timelog, topics
+from utils import exam_prep, focus, mastery, points, timelog, topics
 from utils.config import WEEKDAYS_SHORT
 from utils.storage import get_exam_date, load_module, load_settings, save_module, save_settings, today
 from views.common import done_button, kind_badge, micon, open_unit, timer_button
@@ -41,6 +41,9 @@ def _set_alt(module_id: str, n: int) -> None:
 
 
 def _knowledge(data: dict) -> None:
+    if points.active(data):
+        _knowledge_v2(data)
+        return
     mts = [m for m in topics.minitopics(data) if focus.level(data, m) != "raus"]
     if not mts:
         return
@@ -53,6 +56,23 @@ def _knowledge(data: dict) -> None:
             for m in rest:
                 st.markdown(f"**{m['title']}** · {mastery.points(data, m)}/3 Punkte · "
                             f"{focus.LEVELS[focus.level(data, m)]}")
+
+
+def _knowledge_v2(data: dict) -> None:
+    """Teil 2: sicher = Ziel der Priorität erreicht; „Streichen“ zählt nicht mit."""
+    cfg = points.config()
+    mts = [m for m in topics.minitopics(data) if points.priority(data, m) != "streichen"]
+    if not mts:
+        return
+    pts = {m["id"]: points.points(data, m, cfg=cfg) for m in mts}
+    sure = [m for m in mts if pts[m["id"]] >= points.target(data, m, cfg)]
+    st.progress(len(sure) / len(mts), text=f"{len(sure)} von {len(mts)} Minithemen sicher")
+    rest = sorted((m for m in mts if m not in sure), key=lambda m: -points.weight(data, m, cfg, pts[m["id"]]))
+    if rest:
+        with st.expander(f"Noch nicht sicher ({len(rest)})"):
+            for m in rest:
+                st.markdown(f"**{m['title']}** · {pts[m['id']]}/{points.target(data, m, cfg)} Punkte · "
+                            f"{points.PRIO_LABELS[points.priority(data, m)]}")
 
 
 def _todo_row(cfg: dict, it: dict, plan: dict, now: date) -> None:

@@ -7,7 +7,7 @@ from datetime import datetime
 
 import streamlit as st
 
-from utils import ai, mastery, planner, sessions, topics
+from utils import ai, mastery, planner, points, sessions, topics
 from utils.storage import today
 from utils.config import get_module, module_label
 from views.common import micon
@@ -153,14 +153,46 @@ def _render_quiz(cfg: dict) -> None:
             due = sum(1 for m in mts if mastery.is_due(data, m))
             st.caption(f"{sum(1 for m in mts if not mastery.covered(data, m))} neu · {due} fällig · "
                        f"{stats['counts']['sicher']} sicher")
-            slots = sessions.plan_quiz(data, lecs, n, settings) if mts else []
+            planner_fn = sessions.plan_quiz_v2 if points.active(data) else sessions.plan_quiz
+            slots = planner_fn(data, lecs, n, settings) if mts else []
             new = sessions.new_questions_needed(data, slots, settings) if slots else 0
             if st.button(f"Quiz starten ({n} Fragen)", key="tr_go", type="primary", icon=":material/play_arrow:",
                          width="stretch", disabled=not slots or (not ai.is_available() and new > 0)):
                 _start_quiz(cfg, module_id, n, settings)
             if not slots:
                 st.caption("Noch keine Minithemen – erst den Upload einer Vorlesung abschließen.")
+        if mts:
+            _free_practice(cfg, module_id, data, mts, lecs)
     _quiz_history(data)
+
+
+def _free_practice(cfg: dict, module_id: str, data: dict, mts: list[dict], lecs: list[dict]) -> None:
+    """Freies Üben (Teil 2): Prioritäten oder einzelne Minithemen wählen – auch wenn alles sicher ist."""
+    nr = {lec["id"]: lec["nr"] for lec in lecs}
+    with st.expander("Freies Üben", icon=":material/tune:"):
+        prios = st.pills("Priorität", list(points.PRIOS), selection_mode="multi", key=f"fp_prio_{module_id}",
+                         format_func=lambda p: points.PRIO_LABELS[p], default=["1", "2", "3"])
+        pool = [m for m in mts if points.priority(data, m) in (prios or [])]
+        picked = st.multiselect("Minithemen", [m["id"] for m in pool], key=f"fp_mts_{module_id}",
+                                format_func=lambda i: next(f"VL {nr.get(m['lecture_id'], '')} · {m['title']}"
+                                                           for m in pool if m["id"] == i),
+                                placeholder="Alle der gewählten Prioritäten")
+        n = st.segmented_control("Fragen", [5, 10, 15], default=5, key=f"fp_n_{module_id}") or 5
+        chosen = set(picked) if picked else {m["id"] for m in pool}
+        if st.button(f"Freies Üben starten ({n} Fragen)", key=f"fp_go_{module_id}", type="primary",
+                     icon=":material/play_arrow:", width="stretch", disabled=not chosen):
+            settings = nacharbeiten.settings_inputs("fp")
+            bar = st.empty()
+            with st.spinner("Stelle die Fragen zusammen …"):
+                try:
+                    session = sessions.start_free(cfg, module_id, n, settings, chosen,
+                                                  progress=lambda d, t: bar.progress(d / t, text=f"{d} von {t}"))
+                except ai.AIError as exc:
+                    bar.empty()
+                    st.error(f"{exc} Schon erstellte Fragen bleiben gespeichert.")
+                    return
+            session_ui.open_session(module_id, session["id"])
+            st.rerun()
 
 
 def render(cfg: dict) -> None:

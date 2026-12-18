@@ -177,7 +177,7 @@ def chips_html(data: dict, mts: list[dict], limit: int | None = None) -> str:
         s = mastery.status(data, mt)
         color = mastery.STATUS_COLORS[s]
         ex = mastery.in_exercise(data, mt)  # kam im Übungsblatt dran → Symbol
-        label = f"{mastery.points(data, mt)}/{mastery.POINTS_SURE} Punkte" if mastery.POINTS_MODE else s
+        label = mastery.points_label(data, mt) if mastery.POINTS_MODE else s
         out.append(f"<span class='mt-chip' style='border-color:{color};background:{color}1f' "
                    f"title='{html.escape(label)}{' · im Übungsblatt' if ex else ''}'>"
                    + ("<span class='material-symbols-rounded mt-ex'>assignment</span>" if ex else "")
@@ -185,9 +185,12 @@ def chips_html(data: dict, mts: list[dict], limit: int | None = None) -> str:
     return "<div class='mt-chips'>" + "".join(out) + "</div>"
 
 
-def legend_html() -> str:
+def legend_html(data: dict | None = None) -> str:
+    from utils import points
+
+    labels = points.STATUS_LABELS if data is not None and points.active(data) else mastery.STATUS_LABELS
     return "<div class='mt-legend'>" + "".join(
-        f"<span><i style='background:{c}'></i>{html.escape(mastery.STATUS_LABELS[s] if mastery.POINTS_MODE else s)}"
+        f"<span><i style='background:{c}'></i>{html.escape(labels[s] if mastery.POINTS_MODE else s)}"
         f"</span>" for s, c in mastery.STATUS_COLORS.items()) \
         + "</div>"
 
@@ -213,7 +216,7 @@ def render_status(data: dict, lec_ids: set[str] | None = None) -> None:
     stats = module_stats(data, lec_ids)
     if not stats["total"]:
         return
-    st.markdown(status_bar_html(stats["counts"]) + legend_html(), unsafe_allow_html=True)
+    st.markdown(status_bar_html(stats["counts"]) + legend_html(data), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------

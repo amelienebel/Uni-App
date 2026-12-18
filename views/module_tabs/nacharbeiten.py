@@ -138,7 +138,7 @@ def topic_tree(module_id: str, data: dict, lec: dict, editable: bool = True) -> 
             for m in mts:
                 mt = {**m, "lecture_id": lec["id"], "topic": t["title"]}
                 status = mastery.status(data, mt) if not m.get("excluded") else "ausgeschlossen"
-                shown = (f"{mastery.points(data, mt)}/{mastery.POINTS_SURE} Punkte" if mastery.POINTS_MODE
+                shown = (mastery.points_label(data, mt) if mastery.POINTS_MODE
                          and not m.get("excluded") else status)
                 c1, c2 = st.columns([6, 2], vertical_alignment="center")
                 color = mastery.STATUS_COLORS.get(status, "#9AA3AF")

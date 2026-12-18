@@ -304,6 +304,23 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   „optional“). VWL-Tutoriumsblätter mit festen Fristen (`deadlines.tutorial_due_dates`). Mathe-Puffer-To-do entfernt.
   Kalender in der Wochenübersicht oben; Satz zum Apple-Kalender und „KI aktiv …“ entfernt. Termine bis zur letzten
   Klausur sichtbar (`storage.planning_end`), Semesterende nur Information. Tests: `tests/test_teil2.py`.
+- **E2 (fertig):** Neues Punktesystem `utils/points.py` (0–12, Start 2; Tabelle `QUIZ_POINTS`, Tipp ohne Einfluss,
+  „teilweise“ 0; Nacharbeit sicher +1/wackelig 0/unklar −1; Blatt je Blatt und Durchgang schwächste gut +1/mittel
+  0/schlecht −1; aus dem Verlauf berechnet, neue Antworten speichern `history[].pts`; Verfall −1 je 14 Tage, Prio 1
+  10 Tage, nur auf/über dem Ziel und erst ab `points_v2.since`). Gilt je Modul nur, wenn `data["points_v2"]["active"]`
+  (`mastery.points/status/sure_at/points_label` delegieren, sonst alte 0–3). Priorität `data["priority"][mt] =
+  {own, analysis, block, source}` (eigene > Analyse > Block > Prio 2), Ziele/Faktoren in settings["points"]
+  (Einstellungen → „Umstellung Punkte“, `views/points_view.py`: Vorschau je Modul/MT, Umstellen mit Backup
+  `vor-punkte_<Zeit>` + `points_archive` (alte Punkte, Fokus-Kopie) + vorläufige Priorität aus dem Fokus
+  (`FOCUS_PRIO`), Prüfsumme; „Rückgängig“ = `switch_off` (Antworten bleiben), „Backup wiederherstellen“ =
+  `restore_backup` (vorher Backup des jetzigen Stands)). Quiz: `sessions.plan_quiz_v2` (Gewicht Faktor × max(Ziel −
+  Punkte, 0,5), Blatt „schlecht“ → neue (Quote) → Gewicht, heute Gefragtes zuletzt, Tendenz ExRW Single / Mathe
+  Multiple `TENDENCY`), Freies Üben (`sessions.start_free`, Quiz-Seite). Fragen: `qb.reusable_v2` (14 Tage oder 20
+  andere Antworten, keine Obergrenze, `qb.blocked` = gemeldet/auffällig), neue Fragen dürfen bis zu 2 schwache
+  Minithemen derselben VL mitprüfen (`minitopic_ids`, `main_mt`, MC `option_mts`; `qb.scored_mts`: MC je MT alle
+  Aussagen richtig, SC Neben-MT halbe Punkte zur Null gerundet; `sessions._book` je MT mit Schnappschüssen
+  `mastery_before_extra`, `rerate` entsprechend). Modul-Reiter „Priorität“ (früher Fokus): aktiv → Tabelle mit
+  Analyse-/eigener Priorität und Punkten, sonst alter Fokus. Klausurvorbereitung: sicher = Ziel erreicht.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

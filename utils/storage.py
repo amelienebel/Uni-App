@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "exam_dates": {},  # modul_id -> {"date": "YYYY-MM-DD", "time": "", "room": ""}
     "schedule": None,  # None = Stundenplan aus config.json
     "ai": {"effort": "medium"},
+    "points": {},  # Teil 2: Ziele/Faktoren je Priorität (leer = Voreinstellung aus utils/points.py)
     "learning": {"daily_review_limit": 60, "new_per_day": 15, "prep_days_before": 1, "review_days_after": 2},
 }
 

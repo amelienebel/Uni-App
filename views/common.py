@@ -30,7 +30,7 @@ NAV_PAGES = list(PAGES.values())
 
 MODULE_TABS = [":material/view_timeline: Ablauf",
                ":material/insights: Wissensstand" if _V2 else ":material/school: Lernen & Klausur",
-               ":material/center_focus_strong: Fokus",
+               ":material/flag: Priorität",
                ":material/library_books: Definitionen", ":material/folder_open: Dateien"]
 LECTURE_TAB = {"files": ":material/folder_open: Dateien", "vorbereitet": ":material/menu_book: Vorbereiten",
                "nachbereitet": ":material/upload_file: Upload" if _V2 else ":material/edit_note: Nachbereiten",

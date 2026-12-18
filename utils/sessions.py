@@ -16,6 +16,7 @@ import random
 from datetime import date
 
 from utils import ai, mastery, planner, question_bank as qb, topics, units
+from utils import points as _points
 from utils.config import get_module
 from utils.storage import (days_until_exam, get_schedule, lecture_breaks, load_module, load_todos, new_id, now_iso,
                            save_module, save_todos, today)
@@ -343,6 +344,78 @@ def quiz_weight(data: dict, mt: dict) -> float:
     return focus.weight(data, mt)
 
 
+TENDENCY = {"sc4": "sc", "mc_multi": "mc"}  # Teil 2: ExRW eher Single Choice, Mathe eher Multiple Choice
+TENDENCY_SHARE = 0.4
+EXTRA_MTS = 2  # so viele weitere (schwache) Minithemen darf eine neue Frage mitprüfen
+
+
+def _slot(data: dict, mt: dict, settings: dict, fmt: str | None = None) -> dict:
+    level = mastery.current_level(data, mt)
+    want = TENDENCY.get(fmt or "")
+    if want and level != want and random.random() < TENDENCY_SHARE \
+            and not (want == "mc" and mastery.open_flag_kind(data, mt) == "schlecht"):
+        level = want
+    return {"mt": mt, "level": level, "type": qb.question_type(mt, level, settings)}
+
+
+def _extras(data: dict, mt: dict, pool: list[dict], pts: dict, cfg: dict) -> list[dict]:
+    """Weitere Minithemen, die eine neue Frage mitprüfen darf: gerade schwach (unter dem Ziel), bevorzugt aus derselben
+    Vorlesung bzw. demselben Thema (Themenblock) – über Vorlesungen hinweg nur aus der Nachbarschaft."""
+    near = [m for m in pool if m["id"] != mt["id"] and pts[m["id"]] < _points.target(data, m, cfg)
+            and _points.priority(data, m) != "streichen"]
+    near.sort(key=lambda m: (m["lecture_id"] != mt["lecture_id"], m.get("topic") != mt.get("topic"), pts[m["id"]]))
+    return [m for m in near if m["lecture_id"] == mt["lecture_id"]][:EXTRA_MTS]
+
+
+def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date | None = None,
+                 days_left: int | None = None, fmt: str | None = None, only: set[str] | None = None) -> list[dict]:
+    """Teil 2 (ohne KI): Gewicht = Faktor × (Ziel − Punkte), sichere Themen mit Mindestlücke.
+    Reihenfolge: offene Blatt-Schwäche „lief schlecht“ → neue Minithemen (Quote wie bisher) → nach Gewicht (bei
+    Gleichstand länger nicht gefragt zuerst). Heute schon Gefragtes nur, wenn nichts anderes übrig ist; nie mehr als
+    zwei Fragen derselben Vorlesung hintereinander. `only` = freies Üben mit ausgewählten Minithemen."""
+    day = day or today()
+    cfg = _points.config(settings)
+    order = {lec["id"]: i for i, lec in enumerate(lecs)}
+    mts = [m for m in topics.minitopics(data) if m["lecture_id"] in order and (only is None or m["id"] in only)]
+    pts = {m["id"]: _points.points(data, m, day, cfg) for m in mts}
+    w = {m["id"]: _points.weight(data, m, cfg, pts[m["id"]]) for m in mts}
+    fresh = [m for m in mts if not mastery.asked_on(data, m, day)]
+    chosen: list[dict] = []
+    ids: set[str] = set()
+
+    def take(items: list[dict], limit: int) -> None:
+        for m in items:
+            if len(chosen) >= limit:
+                return
+            if m["id"] not in ids:
+                ids.add(m["id"])
+                chosen.append(m)
+
+    by_weight = sorted(fresh, key=lambda m: (-w[m["id"]], mastery.last_asked(data, m), order[m["lecture_id"]]))
+    new = [m for m in by_weight if not mastery.covered(data, m)]
+    quiz_days = max(1, (days_left if days_left is not None else 30) - 2)
+    new_quota = min(n, max(round(n * NEW_SHARE), -(-len(new) // quiz_days)))
+    if only is None:
+        take([m for m in by_weight if mastery.open_flag_kind(data, m) == "schlecht"], n)
+        take(new, len(chosen) + new_quota)
+    take(by_weight, n)
+    take(sorted(mts, key=lambda m: -w[m["id"]]), n)  # nur noch heute Gefragtes übrig
+    result: list[dict] = []
+    pool = list(chosen)
+    while pool:
+        pick = next((m for m in pool if len(result) < 2 or not (result[-1]["lecture_id"] == result[-2]["lecture_id"]
+                                                                  == m["lecture_id"])), pool[0])
+        pool.remove(pick)
+        result.append(pick)
+    slots = []
+    for mt in result:
+        slot = _slot(data, mt, settings, fmt)
+        slot["extra"] = ([x for x in _extras(data, mt, mts, pts, cfg) if x["id"] not in ids]
+                         if _points.active(data) else [])
+        slots.append(slot)
+    return slots
+
+
 def plan_quiz(data: dict, lecs: list[dict], n: int, settings: dict, day: date | None = None,
               days_left: int | None = None) -> list[dict]:
     """Fragen fürs Quiz: alle Minithemen der Vorlesungen mit abgeschlossenem Upload (ohne KI).
@@ -457,7 +530,8 @@ def build(cfg: dict, module_id: str, kind: str, slots: list[dict], settings: dic
         if q:
             taken.add(q["id"])
         else:
-            requests.append({"slot": len(picked), "mt": slot["mt"], "type": slot["type"]})
+            requests.append({"slot": len(picked), "mt": slot["mt"], "type": slot["type"],
+                             "extra": slot.get("extra") or []})
         picked.append(q)
     # gleiche und benachbarte Minithemen ins selbe Paket → dieselben Folien gehen nur einmal mit
     order = {m["id"]: i for i, m in enumerate(topics.minitopics(data))}
@@ -482,9 +556,12 @@ def build(cfg: dict, module_id: str, kind: str, slots: list[dict], settings: dic
         if not q:
             continue
         stored = question(data, q["id"]) or q
-        qb.mark_used(stored, session_no)
-        items.append({"question_id": stored["id"], "minitopic_id": slot["mt"]["id"], "lecture_id":
-                      slot["mt"]["lecture_id"], "level": slot["level"], "type": stored["type"], "hints_used": 0})
+        qb.mark_used(stored, session_no, keep=_points.active(data))
+        item = {"question_id": stored["id"], "minitopic_id": slot["mt"]["id"], "lecture_id":
+                slot["mt"]["lecture_id"], "level": slot["level"], "type": stored["type"], "hints_used": 0}
+        if len(qb.question_mts(stored)) > 1:
+            item["minitopic_ids"] = qb.question_mts(stored)
+        items.append(item)
     if not items:
         raise ai.AIError("Es konnten keine Fragen erstellt werden – bitte noch einmal versuchen.")
     if kind == "check":  # Themen im Check durchmischt statt stur nach Folien
@@ -499,6 +576,7 @@ def build(cfg: dict, module_id: str, kind: str, slots: list[dict], settings: dic
         if old.get("finished_at"):
             for it in old["items"]:
                 it.pop("mastery_before", None)
+                it.pop("mastery_before_extra", None)
     data.setdefault("sessions", []).append(session)
     data["session_counter"] = session_no
     save_module(module_id)
@@ -527,8 +605,15 @@ def start_training(cfg: dict, module_id: str, n: int, settings: dict, progress=N
     ensure_nacharbeit_mapped(cfg, module_id)
     data = load_module(module_id)
     if planner.QUIZ_REPLACES_CHECKS:
-        slots = plan_quiz(data, quiz_lectures(cfg, module_id, data), n, settings,
-                          days_left=days_until_exam(module_id))
+        if _points.active(data):
+            from utils.config import exam_format
+
+            slots = plan_quiz_v2(data, quiz_lectures(cfg, module_id, data), n, settings,
+                                 days_left=days_until_exam(module_id),
+                                 fmt=exam_format(get_module(cfg, module_id))["type"])
+        else:
+            slots = plan_quiz(data, quiz_lectures(cfg, module_id, data), n, settings,
+                              days_left=days_until_exam(module_id))
         if not slots:
             raise ai.AIError("Noch keine Minithemen – erst den Upload einer Vorlesung abschließen.")
         return build(cfg, module_id, "training", slots, {**settings, "n": n},
@@ -540,6 +625,19 @@ def start_training(cfg: dict, module_id: str, n: int, settings: dict, progress=N
     module = get_module(cfg, module_id)
     return build(cfg, module_id, "training", slots, {**settings, "n": n},
                  f"Wochentraining {next_training_number(data)} {module['short']}", progress=progress)
+
+
+def start_free(cfg: dict, module_id: str, n: int, settings: dict, mt_ids: set[str], progress=None) -> dict:
+    """Freies Üben (Teil 2): nur die ausgewählten Minithemen, auch wenn alles sicher ist; zählt normal für die Punkte."""
+    from utils.config import exam_format
+
+    data = load_module(module_id)
+    slots = plan_quiz_v2(data, quiz_lectures(cfg, module_id, data), n, settings, only=mt_ids,
+                         fmt=exam_format(get_module(cfg, module_id))["type"])
+    if not slots:
+        raise ai.AIError("Keine passenden Minithemen ausgewählt.")
+    return build(cfg, module_id, "training", slots, {**settings, "n": n, "free": True},
+                 f"Freies Üben {get_module(cfg, module_id)['short']}", progress=progress)
 
 
 def discard(module_id: str, session_id: str) -> None:
@@ -584,15 +682,40 @@ def submit(cfg: dict, module_id: str, session: dict, idx: int, answer) -> dict:
     return item
 
 
-def _book(data: dict, module_id: str, session: dict, item: dict, mt: dict) -> None:
-    """Antwort + Selbstbewertung im Wissensstand buchen; vorher den Stand merken (für eine spätere Änderung)."""
-    before = (data.get("mastery") or {}).get(mt["id"])
-    item["mastery_before"] = copy.deepcopy(before) if before is not None else None
-    item["status_before"] = mastery.status(data, mt)
-    mastery.record(data, mt, item.get("correct"), item["self"], source=session["kind"],
-                   question_id=item["question_id"], level_asked=item["level"],
-                   hints_used=item.get("hints_used", 0), days_to_exam=days_until_exam(module_id))
-    item["status_after"] = mastery.status(data, mt)
+def _scores(data: dict, item: dict) -> list[tuple[str, object, bool]]:
+    """Wertung einer Antwort je Minithema (alte Fragen: nur das eine Minithema mit vollen Punkten)."""
+    q = question(data, item["question_id"])
+    if not q or not item.get("minitopic_ids"):
+        return [(item["minitopic_id"], item.get("correct"), True)]
+    return qb.scored_mts(q, item.get("answer"), item.get("correct"))
+
+
+def _book(data: dict, module_id: str, session: dict, item: dict, mt: dict, only: set[str] | None = None) -> None:
+    """Antwort + Selbstbewertung im Wissensstand buchen; vorher den Stand merken (für eine spätere Änderung).
+    Fragen mit mehreren Minithemen: je Minithema eigene Wertung (Teil 2), mitgeprüfte bei Single Choice halb."""
+    store = data.get("mastery") or {}
+    days = days_until_exam(module_id)
+    for mt_id, correct, full in _scores(data, item):
+        if only is not None and mt_id not in only:
+            continue
+        target = mt if mt_id == mt["id"] else topics.find_minitopic(data, mt_id)
+        if not target:
+            continue
+        before = store.get(mt_id)
+        snap = copy.deepcopy(before) if before is not None else None
+        pts = _points.quiz_points(correct, item["self"])
+        if mt_id == item["minitopic_id"]:
+            item["mastery_before"] = snap
+            item["status_before"] = mastery.status(data, target)
+        else:
+            item.setdefault("mastery_before_extra", {})[mt_id] = snap
+            pts = pts if full else _points.half(pts)
+        mastery.record(data, target, correct, item["self"], source=session["kind"],
+                       question_id=item["question_id"], level_asked=item["level"],
+                       hints_used=item.get("hints_used", 0), days_to_exam=days, pts=pts)
+        store = data["mastery"]
+        if mt_id == item["minitopic_id"]:
+            item["status_after"] = mastery.status(data, target)
 
 
 def rate(cfg: dict, module_id: str, session: dict, idx: int, self_grade: str) -> bool:
@@ -625,15 +748,20 @@ def rerate(module_id: str, session: dict, idx: int, self_grade: str) -> None:
     item["self"] = self_grade
     mt = topics.find_minitopic(data, item["minitopic_id"])
     if mt and not item.get("void") and "mastery_before" in item:
-        later = [it for it in session["items"][idx + 1:] if it["minitopic_id"] == mt["id"] and it.get("self")
-                 and not it.get("void")]
+        snaps = {mt["id"]: item["mastery_before"], **(item.get("mastery_before_extra") or {})}
+        affected = set(snaps)
+        later = [it for it in session["items"][idx + 1:] if it.get("self") and not it.get("void")
+                 and affected & set(it.get("minitopic_ids") or [it["minitopic_id"]])]
         store = data.setdefault("mastery", {})
-        if item["mastery_before"] is None:
-            store.pop(mt["id"], None)
-        else:
-            store[mt["id"]] = copy.deepcopy(item["mastery_before"])
+        for mt_id, snap in snaps.items():
+            if snap is None:
+                store.pop(mt_id, None)
+            else:
+                store[mt_id] = copy.deepcopy(snap)
         for it in [item] + later:
-            _book(data, module_id, session, it, mt)
+            main = mt if it["minitopic_id"] == mt["id"] else topics.find_minitopic(data, it["minitopic_id"])
+            if main:
+                _book(data, module_id, session, it, main, only=affected)
     elif mt:  # ältere Session ohne gemerkten Stand: nur die Einschätzung im Verlauf anpassen
         for h in reversed(mastery.peek(data, mt["id"]).get("history", [])):
             if h.get("question_id") == item["question_id"]:
@@ -897,6 +1025,7 @@ def question_feedback(cfg: dict, module_id: str, session: dict, idx: int, kind: 
     q.setdefault("feedback", []).append(entry)
     if kind != "Sonstiges":
         q["retired"] = True
+        q["reported"] = True
     if kind == FEEDBACK_KINDS[0] and ai.is_available():
         options = "\n".join(f"{j}) {o}" for j, o in enumerate(q.get("options", [])))
         solution = (q.get("correct_indices") if q["type"] in ("sc", "mc") else

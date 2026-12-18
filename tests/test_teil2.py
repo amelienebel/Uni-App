@@ -133,3 +133,214 @@ def test_moves_carry_data_and_todos_with_backup():
     # zweites Laden verschiebt nichts mehr
     storage.reload_all()
     assert storage.load_module("rewe")["nacharbeit"] == data["nacharbeit"]
+
+
+# ---------------------------------------------------------------------------
+# Etappe 2: Punktesystem
+# ---------------------------------------------------------------------------
+
+CFG = {"targets": {"1": 10, "2": 7, "3": 4, "streichen": 2}, "factors": {"1": 3.0, "2": 2.0, "3": 1.0,
+       "streichen": 0.5}, "min_gap": 0.5, "decay_days": 14, "decay_days_prio1": 10}
+
+
+def _hist(day, correct, self_grade, hints=0, **extra):
+    return {"date": day, "source": "training", "question_id": "q", "level": "sc", "correct": correct,
+            "self": self_grade, "hints": hints, **extra}
+
+
+def _data(history=None, **mastery_extra):
+    return {"topics": {"vl1": {"topics": [{"id": "t1", "title": "Thema", "minitopics": [
+        {"id": "a", "title": "A"}, {"id": "b", "title": "B"}, {"id": "c", "title": "C"}]}]}},
+        "mastery": {"a": {"history": history or [], **mastery_extra}}}
+
+
+def test_points_table_and_limits():
+    from utils import points
+
+    mt = {"id": "a"}
+    assert points.quiz_points(True, "einfach") == 4 and points.quiz_points(True, "mittel") == 2
+    assert points.quiz_points(True, "schwer") == 0 and points.quiz_points(False, "einfach") == 0
+    assert points.quiz_points(False, "mittel") == -1 and points.quiz_points(False, "schwer") == -2
+    assert points.quiz_points("partial", "einfach") == 0
+    # Tipp ohne Einfluss
+    assert points.points(_data([_hist("2026-12-01", True, "einfach", hints=2)]), mt, cfg=CFG) == 6
+    # Obergrenze 12, Untergrenze 0
+    many = [_hist(f"2026-11-{d:02d}", True, "einfach") for d in range(1, 6)]
+    assert points.points(_data(many), mt, cfg=CFG) == 12
+    low = [_hist(f"2026-11-{d:02d}", False, "schwer") for d in range(1, 4)]
+    assert points.points(_data(low + [_hist("2026-11-09", True, "mittel")]), mt, cfg=CFG) == 2
+    assert [points.half(v) for v in (4, 2, -2, -1, 0)] == [2, 1, -1, 0, 0]
+
+
+def test_points_from_tasks_and_status():
+    from utils import points
+
+    mt = {"id": "a"}
+    d = _data(nacharbeit={"rating": "sicher", "date": "2026-11-01"},
+              exercise_flags=[{"exercise_id": "ex1", "kind": "gut", "date": "2026-11-02"},
+                              {"exercise_id": "ex1", "kind": "schlecht", "date": "2026-11-02"},
+                              {"exercise_id": "ex1#2", "kind": "gut", "date": "2026-12-27"}])
+    # Start 2 + sicher 1 + Blatt 1 schwächste (schlecht −1) + 2. Durchgang gut 1 = 3
+    assert points.points(d, mt, cfg=CFG) == 3
+    assert points.status({"mastery": {}}, {"id": "x"}, CFG) == "neu"
+    d["priority"] = {"a": {"analysis": "3"}}
+    assert points.target(d, mt, CFG) == 4 and points.status(d, mt, CFG) == "wird sicher"
+    d["priority"]["a"]["own"] = "streichen"
+    assert points.priority(d, mt) == "streichen" and points.status(d, mt, CFG) == "sicher"
+
+
+def test_points_decay_only_on_target_after_switch():
+    from utils import points
+
+    mt = {"id": "a"}
+    d = _data([_hist("2026-12-01", True, "einfach"), _hist("2026-12-02", True, "einfach")])  # 10
+    d["points_v2"] = {"active": True, "since": "2026-12-10"}
+    assert points.points(d, mt, today=date(2026, 12, 15), cfg=CFG) == 10
+    assert points.points(d, mt, today=date(2026, 12, 24), cfg=CFG) == 9   # 14 Tage nach der Umstellung
+    assert points.points(d, mt, today=date(2027, 1, 7), cfg=CFG) == 8
+    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 6    # nicht unter das Ziel 7 − 1
+    d.pop("points_v2")
+    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 10  # ohne Umstellung kein Verfall
+
+
+def test_weight_min_gap():
+    from utils import points
+
+    d = _data([_hist("2026-12-01", True, "einfach"), _hist("2026-12-02", True, "einfach")])
+    assert points.weight(d, {"id": "a"}, CFG) == 2.0 * 0.5          # sicher: Mindestlücke
+    assert points.weight(d, {"id": "b"}, CFG) == 2.0 * (7 - 2)      # neu
+
+
+def test_scored_mts_multi():
+    from utils import question_bank as qb
+
+    mc = {"id": "q", "minitopic_id": "a", "main_mt": "a", "minitopic_ids": ["a", "b"], "type": "mc",
+          "correct_indices": [0, 2], "option_mts": ["a", "a", "b", "b", "a"]}
+    res = {m: (c, full) for m, c, full in qb.scored_mts(mc, [0, 3], False)}
+    assert res == {"a": (True, True), "b": (False, True)}
+    sc = {"id": "q", "minitopic_id": "a", "main_mt": "a", "minitopic_ids": ["a", "c"], "type": "sc",
+          "correct_indices": [1]}
+    assert qb.scored_mts(sc, [1], True) == [("a", True, True), ("c", True, False)]
+    old = {"id": "q", "minitopic_id": "a", "type": "sc", "correct_indices": [1]}
+    assert qb.scored_mts(old, [0], False) == [("a", False, True)]
+
+
+def test_store_mts_after_shuffle():
+    from utils import question_bank as qb
+
+    q = {"type": "mc", "options": list("ABCDE"), "correct_indices": [0], "option_notes": list("vwxyz"),
+         "option_mts": [0, 0, 1, 1, 0]}
+    qb.shuffle_options(q)
+    stored = {"type": "mc"}
+    qb._store_mts(stored, q, {"mt": {"id": "a"}, "extra": [{"id": "b"}]})
+    for opt, mt_id in zip(q["options"], stored["option_mts"]):
+        assert mt_id == ("b" if opt in "CD" else "a")
+    assert stored["minitopic_ids"] == ["a", "b"] and stored["main_mt"] == "a"
+
+
+def test_reuse_after_14_days_or_20_answers():
+    from utils import question_bank as qb
+
+    q = {"id": "q1", "minitopic_id": "a", "type": "sc", "used_in": [1, 2, 3], "retired": True}
+    session = {"started_at": "2026-12-10T10:00:00", "items": [{"question_id": "q1", "self": "einfach"}]}
+    d = {"questions": [q], "sessions": [session], "points_v2": {"active": True}}
+    assert qb.reusable_v2(d, "a", "sc", {}, today="2026-12-20") is None
+    assert qb.reusable_v2(d, "a", "sc", {}, today="2026-12-24")["id"] == "q1"   # 14 Tage, trotz 3 Einsätzen
+    others = [{"question_id": f"o{i}", "self": "mittel"} for i in range(20)]
+    d["sessions"].append({"started_at": "2026-12-11T10:00:00", "items": others})
+    assert qb.reusable_v2(d, "a", "sc", {}, today="2026-12-12")["id"] == "q1"   # 20 andere Antworten
+    q["feedback"] = [{"kind": "Unklar formuliert"}]
+    assert qb.reusable_v2(d, "a", "sc", {}, today="2027-01-30") is None          # gemeldet → nie wieder
+
+
+def test_switch_on_off_keeps_old_fields():
+    import copy
+
+    from utils import mastery, migration, points
+    from utils.storage import load_module, save_module
+
+    data = load_module("mathe")
+    data["topics"] = _data()["topics"]
+    data["mastery"] = {"a": {"history": [_hist("2026-12-01", True, "einfach")], "asked": 1}}
+    data["focus"] = {"a": {"level": "altklausur", "by": "user"}}
+    save_module("mathe")
+    before = copy.deepcopy({k: v for k, v in data.items()})
+    pv = points.preview(data, {})
+    assert pv["count"] == 3 and next(r for r in pv["rows"] if r["mt"]["id"] == "a")["new"] == 6
+    assert not points.active(data)
+    backup = migration.make_backup("vor-punkte_test", "Test")
+    assert points.switch_on(["mathe"], backup) == 1
+    data = load_module("mathe")
+    assert points.active(data) and data["priority"]["a"]["analysis"] == "1"
+    assert data["points_archive"]["points"]["a"] == 1 and data["points_archive"]["focus"] == before["focus"]
+    assert all(data[k] == v for k, v in before.items())          # alte Felder unverändert
+    assert mastery.points(data, {"id": "a"}) == 6 and mastery.sure_at(data, {"id": "a"}) == 10
+    assert points.switch_off(["mathe"]) == 1
+    data = load_module("mathe")
+    assert not points.active(data) and mastery.points(data, {"id": "a"}) == 1
+    assert (DATA / backup / "modules" / "mathe.json").exists()
+
+
+def test_plan_quiz_v2_weights_and_today_last():
+    from utils import sessions
+
+    d = _data([_hist("2026-12-18", True, "mittel")])
+    d["mastery"]["b"] = {"history": [_hist("2026-12-01", True, "einfach"), _hist("2026-12-02", True, "einfach")]}
+    d["mastery"]["c"] = {"history": [_hist("2026-12-01", False, "schwer")]}
+    d["points_v2"] = {"active": True, "since": "2026-12-15"}
+    d["priority"] = {"c": {"own": "1"}}
+    slots = sessions.plan_quiz_v2(d, [{"id": "vl1"}], 3, {}, day=date(2026, 12, 18))
+    assert [s["mt"]["id"] for s in slots] == ["c", "b", "a"]   # a heute schon gefragt → zuletzt
+    free = sessions.plan_quiz_v2(d, [{"id": "vl1"}], 5, {}, day=date(2026, 12, 18), only={"b"})
+    assert [s["mt"]["id"] for s in free] == ["b"]
+
+
+def test_rate_books_each_minitopic_and_rerate():
+    from utils import points, sessions
+    from utils.config import load_config
+    from utils.storage import load_module, save_module
+
+    cfg = load_config()
+    data = load_module("mathe")
+    data["topics"] = _data()["topics"]
+    data["mastery"] = {}
+    data["points_v2"] = {"active": True, "since": date.today().isoformat()}
+    data["questions"] = [{"id": "q1", "minitopic_id": "a", "main_mt": "a", "minitopic_ids": ["a", "c"],
+                          "type": "sc", "options": list("ABCD"), "correct_indices": [1]}]
+    session = {"id": "s1", "kind": "training", "started_at": "2026-12-18T10:00:00", "finished_at": None,
+               "items": [{"question_id": "q1", "minitopic_id": "a", "minitopic_ids": ["a", "c"], "level": "sc",
+                          "type": "sc", "hints_used": 0}]}
+    data["sessions"] = [session]
+    save_module("mathe")
+    sessions.submit(cfg, "mathe", session, 0, [1])
+    sessions.rate(cfg, "mathe", session, 0, "einfach")
+    data = load_module("mathe")
+    assert points.points(data, {"id": "a"}) == 6 and points.points(data, {"id": "c"}) == 4   # halbe Punkte
+    assert data["mastery"]["c"]["history"][-1]["pts"] == 2
+    sessions.rerate("mathe", session, 0, "mittel")
+    data = load_module("mathe")
+    assert points.points(data, {"id": "a"}) == 4 and points.points(data, {"id": "c"}) == 3
+    assert len(data["mastery"]["a"]["history"]) == 1 and len(data["mastery"]["c"]["history"]) == 1
+
+
+def test_pages_open_with_new_points():
+    from streamlit.testing.v1 import AppTest
+
+    from views.common import PAGES
+
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.run(timeout=120)
+    assert not at.exception
+    for mid in ("mathe", "rewe"):
+        data = at.session_state[f"_module_{mid}"]
+        data["topics"] = _data()["topics"]
+        data["mastery"] = {"a": {"history": [_hist("2026-12-01", True, "einfach")], "asked": 1}}
+        data["points_v2"] = {"active": True, "since": "2026-12-10"}
+        data["priority"] = {"a": {"analysis": "1"}}
+    for label in (PAGES["quiz"], PAGES["settings"], PAGES["examplan"]):
+        at.session_state["nav"] = label
+        at.run(timeout=120)
+        assert not at.exception, [e.message for e in at.exception]
+    at.sidebar.button(key="navmod_mathe").click()
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]

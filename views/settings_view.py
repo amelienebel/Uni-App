@@ -15,7 +15,8 @@ from utils.storage import (get_exam_date, get_schedule, load_settings, save_sett
 from views import export_view
 
 SETTINGS_TABS = [":material/tune: Allgemein", ":material/download: Export", ":material/backup: Backup",
-                 ":material/inventory_2: Ausgeblendet", ":material/rule: Fragen prüfen"]
+                 ":material/inventory_2: Ausgeblendet", ":material/rule: Fragen prüfen",
+                 ":material/swap_horiz: Umstellung Punkte"]
 
 
 def render(cfg: dict) -> None:
@@ -40,6 +41,11 @@ def render(cfg: dict) -> None:
 
             with rest[1]:
                 review_view.render(cfg)
+        if len(rest) > 2:
+            from views import points_view
+
+            with rest[2]:
+                points_view.render(cfg)
 
 
 def _calendar(cfg: dict) -> None:

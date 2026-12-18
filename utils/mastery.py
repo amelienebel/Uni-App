@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from utils import points as _points
 from utils import spaced_repetition as sr
 
 LEVELS = ["sc", "mc", "freitext"]
@@ -122,6 +123,22 @@ def task_point(data: dict, mt: dict) -> bool:
 
 
 def points(data: dict, mt: dict) -> int:
+    """Punkte: im neuen System (Teil 2, `utils/points.py`) 0–12, sonst die alten 0–3."""
+    if _points.active(data):
+        return _points.points(data, mt)
+    return old_points(data, mt)
+
+
+def sure_at(data: dict, mt: dict) -> int:
+    """Ab so vielen Punkten gilt ein Minithema als sicher (neu: Ziel der Priorität, alt: 3)."""
+    return _points.target(data, mt) if _points.active(data) else POINTS_SURE
+
+
+def points_label(data: dict, mt: dict) -> str:
+    return f"{points(data, mt)}/{sure_at(data, mt)} Punkte"
+
+
+def old_points(data: dict, mt: dict) -> int:
     """Punkte aus dem gespeicherten Verlauf (nichts extra gespeichert): jedes „einfach“ (richtig, ohne Tipp) = +1,
     eine falsche Antwort = −1 (nicht unter 0), höchstens 3. „Sicher“ aus einer Aufgabe = 1 Punkt vorab."""
     p = 1 if task_point(data, mt) else 0
@@ -151,6 +168,8 @@ def last_asked(data: dict, mt: dict) -> str:
 
 
 def status(data: dict, mt: dict, today: date | None = None) -> str:
+    if _points.active(data):
+        return _points.status(data, mt)
     if POINTS_MODE:
         p = points(data, mt)
         if p >= POINTS_SURE:
@@ -212,7 +231,7 @@ def fsrs_grade(correct, self_grade: str, hints_used: int = 0) -> int:
 
 def record(data: dict, mt: dict, correct, self_grade: str, *, source: str, question_id: str | None,
            level_asked: str, hints_used: int = 0, days_to_exam: int | None = None,
-           today: date | None = None) -> dict:
+           today: date | None = None, pts: int | None = None) -> dict:
     """Antwort + Selbstbewertung zu einem Minithema verbuchen (FSRS, Leiter, Abdeckung)."""
     today = today or date.today()
     e = entry(data, mt["id"])
@@ -261,7 +280,8 @@ def record(data: dict, mt: dict, correct, self_grade: str, *, source: str, quest
     e["asked"] += 1
     e["first_asked"] = e["first_asked"] or today.isoformat()
     e["history"].append({"date": today.isoformat(), "source": source, "question_id": question_id,
-                         "level": level_asked, "correct": correct, "self": self_grade, "hints": hints_used})
+                         "level": level_asked, "correct": correct, "self": self_grade, "hints": hints_used,
+                         "pts": _points.quiz_points(correct, self_grade) if pts is None else pts})
     return e
 
 

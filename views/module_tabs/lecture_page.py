@@ -530,16 +530,21 @@ _TAB_VIEWS = {"files": lambda cfg, module_id, lec, lecs, exs: _files_tab(cfg, mo
               "learn": lambda cfg, module_id, lec, lecs, exs: _learn_tab(cfg, module_id, lec)}
 
 
+PREP_TAB = ":material/forum: Vorbereiten"
+
+
 def render(cfg: dict, module_id: str, lec: dict, lecs: list[dict], exs: list[dict]) -> None:
     _header(cfg, module_id, lec, lecs, exs)
     show_messages(module_id)
+    names = [k for k, label in LECTURE_TAB.items() if label in lecture_tabs()]
+    # ExRW ab 11.01.: Reiter „Vorbereiten“ statt „Nacharbeit“ (gleicher Inhalt)
+    rename = {LECTURE_TAB["nacharbeit"]: PREP_TAB} if planner.prepares(get_module(cfg, module_id), lec) else {}
     if nxt := st.session_state.pop(f"ltab_next_{lec['id']}", None):
-        st.session_state[f"ltab_{lec['id']}"] = nxt
-    labels = lecture_tabs()
+        st.session_state[f"ltab_{lec['id']}"] = rename.get(nxt, nxt)
+    labels = [rename.get(LECTURE_TAB[k], LECTURE_TAB[k]) for k in names]
     if st.session_state.get(f"ltab_{lec['id']}") not in labels:
         st.session_state.pop(f"ltab_{lec['id']}", None)
     tabs = st.tabs(labels, key=f"ltab_{lec['id']}", on_change="rerun")
-    names = [k for k, label in LECTURE_TAB.items() if label in labels]
     for tab, name in zip(tabs, names):
         with tab:
             _TAB_VIEWS[name](cfg, module_id, lec, lecs, exs)

@@ -276,7 +276,8 @@ def open_tasks(cfg: dict, module_cfg: dict, lecture_list: list[dict], exercise_l
                     if planner.QUIZ_REPLACES_CHECKS and not state.get(planner.lecture_key(module_id, lec["date"],
                                                                                           "nachbereitet")):
                         field = "nachbereitet"  # Upload noch offen → Reiter Upload öffnen
-                    tasks.append({"due": t["due"], "unit": lec, "label": f"Vorlesung {lec['nr']} nacharbeiten"
+                    tasks.append({"due": t["due"], "unit": lec, "label": f"Vorlesung {lec['nr']} "
+                                  f"{'vorbereiten' if t.get('label') else 'nacharbeiten'}"
                                   if planner.QUIZ_REPLACES_CHECKS else t["short"] if t["step"] > 1 else
                                   f"Vorlesung {lec['nr']} hochladen", "about": lec["topic"],
                                   "tab": {"check2": "check"}.get(field, field), "step": t["step"], "kind": t["kind"]})

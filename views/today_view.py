@@ -11,7 +11,7 @@ from utils import exam_plan, mastery, notify, planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
-                           load_todos, semester_dates, today)
+                           load_todos, planning_end, semester_dates, today)
 from views import cards_center
 from views.common import open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
 
@@ -35,7 +35,7 @@ def _todo_row(cfg: dict, t: dict, modules_data: dict, state: dict, now, with_kin
     with st.container(key=f"tdrow_{module['id']}_today_{_safe(t['key'])}"):
         c0, c1, c2, c3, c4, c5 = st.columns([0.5, 8, 3, 0.8, 0.8, 0.8], vertical_alignment="center")
         c0.checkbox("Erledigt", key=key, on_change=toggle_todo, args=(t, key), label_visibility="collapsed")
-        c1.button(f"**{module['short']}** · " + (f"{kind_icon(t['kind'])} " if with_kind else "") + todo_text(t),
+        c1.button(f"**{module['short']}** · " + (f"{kind_icon(t.get('label') or t['kind'])} " if with_kind else "") + todo_text(t),
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
                   help=t["title"])
         c2.caption(planner.format_due(t["due"], now))
@@ -108,7 +108,7 @@ def render(cfg: dict) -> None:
         st.subheader(":material/event: Termine heute")
         events = [e for e in planner.week_events(schedule, monday) if e["date"] == now and in_timetable(e)
                   and not planner.lecture_cancelled(cfg, e)
-                  and sem_start <= now <= sem_end and not planner.break_for(now, breaks)]
+                  and sem_start <= now <= planning_end(cfg) and not planner.break_for(now, breaks)]
         if not events:
             st.caption("Heute keine Veranstaltungen.")
         for i, ev in enumerate(events):

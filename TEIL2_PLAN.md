@@ -1,7 +1,38 @@
-# Umsetzungsplan Teil 2 (Entwurf vom 18.12.2026, noch nicht freigegeben)
+# Umsetzungsplan Teil 2 (18.12.2026, Etappe 1 freigegeben und umgesetzt)
 
 Nichts davon ist umgesetzt. Offene Fragen stehen am Ende (F1 bis F24). Wo ich eine Antwort brauche, steht im Text
 „→ F…“. Wo ein Vorschlag von mir steht, gilt er nur, wenn du ihn freigibst.
+
+## Entscheidungen (Antworten vom 18.12.2026)
+- F1: ExRW-Übungsblätter (Case 3.1–3.5, 4.1–4.3, Probeklausur) je eine Woche später; Online-Tutorien
+  (15.01., 22.01., 29.01., 05.02.) und Donnerstags-Übungen bleiben. F2: Extra-Sessions ab 18.01. wie die Vorlesungen
+  verschoben (2 → 25.01., 3 → 01.02.).
+- F3: „Vorbereiten“ für ExRW ab 11.01.; Review Session 08.02. ohne. Q&A-/Wiederholungstermine aller Module ohne
+  Nacharbeit (`no_review`: ExRW 08.02., I&F 19.01., VWL 02.02.). F4: intern Art „Nacharbeit“.
+- F5: VWL-Tutoriumsblätter 9 → 28.12., 10 → 04.01., 11 → 25.01., 12 → 01.02., 13 → 06.02.
+- F6: offen (Rückfrage, Erklärung im Chat). F7: Mindestgewicht Faktor × 0,5. F8: Verfall nur für Themen auf oder über
+  dem Ziel, ab der Umstellung. F9: ja.
+- F10: Leiter bleibt; ExRW mehr Single Choice, Mathe mehr Multiple Choice.
+- F11: vorläufig Altklausur = 1, Blatt = 2, Vorlesung = 3, Raus = Streichen, bis der Import ersetzt.
+- F12: ganzer Fokus-Mechanismus (Stufen + „Von dir“) entfällt; der Reiter bleibt für Analyse-Text, Import und
+  Prioritätsübersicht. Karten-Priorität nicht betroffen.
+- F13: zur Null runden (+4 → +2, +2 → +1, −2 → −1, −1 → 0). F14: bevorzugt gleiche Vorlesung/Block, über Blöcke
+  erlaubt, wenn die Klausur das macht. F15: 0 Punkte. F16: Karten zählen nicht.
+- F17: feste Nummern, „12a/12b“. F18: ja, Minithemen ohne Zeile in der Vorschau markiert.
+- F19: V7 hat eigene MT (bis ca. 60). Feste Zuordnung (Priorität der V7-Zeile gilt für beide):
+  V7 MT 1–4 = V6 MT 19–24 (Vektoren) · V7 MT 5–9 = V6 MT 25–27 (LGS) · V7 MT 10, 11 = V6 MT 28, 29 (Skalarprodukt) ·
+  V7 MT 13 = V6 MT 30, 31 (Norm) · V7 MT 16, 17 = V6 MT 32–34 (Abstand) · V7 MT 18 = V6 MT 34 (orthogonal) ·
+  V7 MT 20, 21 = V6 MT 35, 36 (Winkel).
+- F20: Häufigkeit z. B. „neu 3 von 3; alt 9 von 9“, Punkte z. B. „30 (6 Aufgaben: WS24 A12, A13; …)“. Klausurpunkte,
+  wo bekannt, sonst bestimmt „neu n von m“ den Anteil.
+- F21: nur der Apple-Kalender-Satz entfällt. F22: ja.
+- F23: gleiche Art im selben Modul → gleiche Art in allen Modulen → Startwert.
+- F24: Quiz-Block flexibel am Ende des Tages, rutscht nicht auf morgen, entfällt ohne Zeit.
+- Zusätze: (1) „Umstellung Punkte“ kann rückgängig gemacht werden (Backup wiederherstellen). (2) MT-Nummern einmalig
+  eingefroren und dauerhaft fest; neue Minithemen nächste freie Nummer, ausgeblendete behalten ihre; alle Exporte für
+  die Chats nutzen sie. (3) Import-Vorschau: je Zeile Name aus der Analyse und Name in der App, Abweichungen markiert,
+  nichts davon automatisch übernommen. (4) Planung bis zu den Klausurterminen (`storage.planning_end`), Semesterende
+  bleibt Information.
 
 ## 0. Was ich im Code vorgefunden habe (Ist-Stand)
 

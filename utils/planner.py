@@ -189,6 +189,9 @@ def sheet_due_rule(module_cfg: dict, ex: dict) -> dict | None:
 
 def exercise_due(module_cfg: dict, ex: dict, schedule: list[dict], breaks=()) -> date:
     """Frist „Übungsblatt lösen“: fester Wochentag ab der Vorlesungswoche (sheet_due), sonst 6 Tage nach dem Upload."""
+    fixed = (module_cfg.get("deadlines", {}).get("tutorial_due_dates") or {}).get(str(ex.get("tutorial_nr")))
+    if fixed and "tutorial_nr" in ex:  # feste Frist für einzelne Tutoriumsblätter (VWL, Teil 2)
+        return _d(fixed)
     rule = sheet_due_rule(module_cfg, ex) if LEARNING_V2 else None
     if rule:
         lec = sheet_lectures(module_cfg, schedule, breaks).get(ex.get("index"))
@@ -236,10 +239,10 @@ def _exercise_due(module_cfg: dict, ex: dict, schedule: list[dict], breaks=()) -
 
 def next_session(cfg: dict, module_cfg: dict, schedule: list[dict], now: date) -> dict | None:
     """Nächster Termin eines Moduls (Vorlesung oder Übung/Tutorium) inkl. Thema bzw. Übungsblatt."""
-    from utils.storage import lecture_breaks, semester_dates
+    from utils.storage import lecture_breaks, planning_end
 
     breaks = lecture_breaks(cfg)
-    _, sem_end = semester_dates(cfg)
+    sem_end = planning_end(cfg)  # Termine bis zur letzten Klausur
     module_id = module_cfg["id"]
     lectures = {lec["date"]: lec for lec in lectures_of(module_cfg)}
     exercises = exercises_of(module_cfg)
@@ -546,18 +549,46 @@ def nacharbeit_field(module_data: dict, lec: dict) -> str:
     return "nacharbeit"
 
 
+def no_review(lec: dict) -> bool:
+    """Q&A-/Wiederholungstermin ohne neuen Stoff (config.json → lectures[].no_review): keine Nacharbeit."""
+    return bool(lec.get("no_review"))
+
+
+def prepares(module: dict, lec: dict) -> bool:
+    """Vorlesung wird vorher vorbereitet statt nachgearbeitet (config.json → module.prepare, ExRW ab 11.01.2027).
+    Inhaltlich dasselbe wie die Nacharbeit (gleicher Schlüssel, gleiche Art), nur Name und Frist ändern sich."""
+    rule = module.get("prepare") or {}
+    return bool(rule.get("from")) and lec["date"] >= _d(rule["from"]) and not no_review(lec)
+
+
+def review_word(module: dict, lec: dict) -> str:
+    return "Vorbereiten" if prepares(module, lec) else "Nacharbeit"
+
+
+def nacharbeit_due(module: dict, lec: dict) -> date:
+    """Frist des gemeinsamen To-dos: 2 Tage nach dem Termin, beim Vorbereiten 2 Tage davor (Samstag vor Montag)."""
+    if prepares(module, lec):
+        return lec["date"] - timedelta(days=int((module.get("prepare") or {}).get("days_before", 2)))
+    return lec["date"] + timedelta(days=NACHARBEIT_DAYS)
+
+
 def lecture_steps_todos(cfg: dict, module: dict, module_data: dict, lec: dict, nr: int, schedule: list[dict],
                         breaks=()) -> list[dict]:
     """To-dos einer Vorlesung. Umbau 3: ein To-do „Vorlesung X nacharbeiten (inkl. Upload)“, 2 Tage nach dem Termin.
     Vorher: 1 Upload · 2 Nacharbeit · 3 Check 1 · 5 Check 2 (QUIZ_REPLACES_CHECKS = False stellt das wieder her)."""
     if QUIZ_REPLACES_CHECKS:
+        if no_review(lec):
+            return []
         field = nacharbeit_field(module_data, lec)
         label = f"{lec['date']:%d.%m.}: {lec['topic']}"
+        prep = prepares(module, lec)
         return [{"module_id": module["id"], "chapter_id": lec.get("chapter_id"), "status_field": None,
                  "key": lecture_key(module["id"], lec["date"], field), "step": 2, "kind": "Nacharbeit",
-                 "due": lec["date"] + timedelta(days=NACHARBEIT_DAYS), "short": f"Vorlesung {nr}: {lec['topic']}",
-                 "chip": f"VL {nr} Nacharbeit", **({"sync": "nachbereitet"} if field == "nachbereitet" else {}),
-                 "title": f"Vorlesung {nr} nacharbeiten (inkl. Upload) – {label}"}]
+                 "due": nacharbeit_due(module, lec), "short": f"Vorlesung {nr}: {lec['topic']}",
+                 "chip": f"VL {nr} {'Vorbereiten' if prep else 'Nacharbeit'}",
+                 **({"sync": "nachbereitet"} if field == "nachbereitet" else {}),
+                 **({"label": "Vorbereiten"} if prep else {}),
+                 "title": f"Vorlesung {nr} {'vorbereiten' if prep else 'nacharbeiten'} (inkl. Upload) – {label}"}]
     module_id = module["id"]
     due = step_due(module, lec["date"], "upload")
     label = f"{lec['date']:%d.%m.}: {lec['topic']}"

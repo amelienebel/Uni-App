@@ -59,10 +59,11 @@ def lecture_steps(cfg: dict, module: dict, data: dict, lec: dict, exs: list[dict
     if planner.QUIZ_REPLACES_CHECKS:  # Umbau 3: Nacharbeit (inkl. Upload) · Übungsblatt
         field = planner.nacharbeit_field(data, lec)
         upload_open = not key("nachbereitet")
-        steps = [("Nacharbeit", status(key(field), lec["date"] + timedelta(days=planner.NACHARBEIT_DAYS),
-                                       todo_key=lkey(field)),
+        word = planner.review_word(module, lec)  # „Vorbereiten“ (ExRW ab 11.01.) oder „Nacharbeit“
+        steps = [(word, status(key(field), planner.nacharbeit_due(module, lec), planner.no_review(lec),
+                               todo_key=lkey(field)),
                   ("lecture", "nachbereitet" if upload_open else "nacharbeit"))]
-        keys = {"Nacharbeit": [lkey(field)]}
+        keys = {word: [lkey(field)]}
         sheet = planner.lecture_sheet(module, lec, schedule, breaks)
         ex = next((e for e in exs if sheet and e.get("index") == sheet["index"]), None)
         if ex:
@@ -123,7 +124,8 @@ def lecture_steps(cfg: dict, module: dict, data: dict, lec: dict, exs: list[dict
     return steps
 
 
-STEP_ICONS = {"Upload": "upload_file", "Nacharbeit": "forum", "Check 1": "fact_check", "Übungsblatt": "assignment",
+STEP_ICONS = {"Upload": "upload_file", "Nacharbeit": "forum", "Vorbereiten": "forum", "Check 1": "fact_check",
+              "Übungsblatt": "assignment",
               "Check 2": "fact_check", "Wochentraining": "fitness_center"}
 
 

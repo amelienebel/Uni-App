@@ -33,7 +33,7 @@ def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
         t = e.get("todo")
         if not t:
             return
-        st.markdown(kind_badge(t["kind"]))
+        st.markdown(kind_badge(t.get("label") or t["kind"]))
         c1, c2, c3 = st.columns(3)
         c1.button("", key=f"calopen_{wkey}", icon=":material/open_in_new:", help="Öffnen", on_click=open_todo,
                   args=(t,))
@@ -52,11 +52,9 @@ def render(cfg: dict, monday: date, todos: list[dict], now: date) -> None:
     plan = scheduler.week_plan(cfg, monday, todos, now, prio)
     days = list(plan["days"])
     st.subheader(":material/calendar_view_week: Kalender")
-    if plan["source"] == "kalender":
-        st.caption("Lernzeit aus deinem Apple-Kalender")
-    elif plan["source"].startswith("fehler"):
+    if plan["source"].startswith("fehler"):
         st.warning("Kalender-Link lädt nicht – Wochenmuster aus den Einstellungen.")
-    else:
+    elif plan["source"] != "kalender":
         st.caption("Lernzeit aus dem Wochenmuster (Einstellungen)")
 
     def day_head(d: date) -> str:

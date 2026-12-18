@@ -120,6 +120,15 @@ def save_settings() -> None:
     _write_json(SETTINGS_PATH, load_settings())
 
 
+def planning_end(cfg: dict | None = None) -> date:
+    """Bis hierhin wird geplant und angezeigt: Semesterende oder spätere Klausur (Teil 2: Planung bis zu den
+    Klausuren, das Semesterende bleibt nur Information)."""
+    cfg = cfg or load_config()
+    end = semester_dates(cfg)[1]
+    exams = [d for d in (get_exam_date(m["id"]) for m in cfg["modules"]) if d]
+    return max([end, *exams])
+
+
 def semester_dates(cfg: dict | None = None) -> tuple[date, date]:
     cfg = cfg or load_config()
     settings = load_settings()
@@ -263,33 +272,59 @@ def _apply_syllabus_update(data: dict, module_cfg: dict, default: dict) -> bool:
 
 
 # Verschobene Vorlesungen (alter Termin → neuer Termin): gespeicherte Dateien, Hinweise, Minithemen, Checks und
-# Erledigt-Häkchen wandern einmalig mit (Einheiten-ID „vl:<Datum>“ und To-do-Schlüssel enthalten das Datum)
-LECTURE_MOVES = {"mathe": [("2026-11-30", "2026-11-23")]}
+# Erledigt-Häkchen wandern einmalig mit (Einheiten-ID „vl:<Datum>“ und To-do-Schlüssel enthalten das Datum).
+# Ein Paar ohne „:“ meint eine Vorlesung (vl:<Datum>); sonst steht die ganze Einheiten-ID da (z. B. ein Übungsblatt
+# „ex:<Woche>:<Index>“). Reihenfolge zählt: spätere Termine zuerst verschieben, sonst überschreiben sie sich.
+LECTURE_MOVES = {
+    "mathe": [("2026-11-30", "2026-11-23")],
+    # ExRW (Teil 2): Vorlesung 18.01.2027 fällt aus, alles danach eine Woche später – samt Übungsblättern
+    "rewe": [("2027-02-01", "2027-02-08"), ("2027-01-25", "2027-02-01"), ("2027-01-18", "2027-01-25"),
+             ("ex:2027-02-01:13", "ex:2027-02-08:13"), ("ex:2027-01-25:12", "ex:2027-02-01:12"),
+             ("ex:2027-01-18:11", "ex:2027-01-25:11")],
+}
+
+
+def _unit_ids(old: str, new: str) -> tuple[str, str]:
+    return (old, new) if ":" in old else (f"vl:{old}", f"vl:{new}")
+
+
+def _replace_id(text: str, old: str, new: str) -> str:
+    """Einheiten-ID ersetzen, ohne längere IDs zu treffen („ex:…:1“ nicht in „ex:…:13“)."""
+    return re.sub(re.escape(old) + r"(?!\d)", new, text)
 
 
 def _apply_lecture_moves(module_id: str, data: dict) -> bool:
     done = list(data.get("lecture_moves") or [])
     changed = False
-    for old, new in LECTURE_MOVES.get(module_id, []):
+    pending = [m for m in LECTURE_MOVES.get(module_id, []) if f"{m[0]}>{m[1]}" not in done]
+    if pending and (MODULE_DIR / f"{module_id}.json").exists():
+        from utils import migration  # erst sichern, dann verschieben
+
+        migration.make_backup(f"vor-terminen-{module_id}_" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S"),
+                              reason=f"Backup vor dem Verschieben von Terminen ({module_id})")
+    for old, new in pending:
         tag = f"{old}>{new}"
-        if tag in done:
-            continue
-        moved = json.loads(json.dumps(data, ensure_ascii=False).replace(f"vl:{old}", f"vl:{new}"))
+        old_id, new_id_ = _unit_ids(old, new)
+        moved = json.loads(_replace_id(json.dumps(data, ensure_ascii=False), old_id, new_id_))
         data.clear()
         data.update(moved)
         todos = load_todos()
-        prefix_old, prefix_new = f"{module_id}:vl:{old}", f"{module_id}:vl:{new}"
-        renamed = {k: v for k, v in todos.items() if isinstance(k, str) and k.startswith(prefix_old)}
+        prefix_old, prefix_new = f"{module_id}:{old_id}", f"{module_id}:{new_id_}"
+
+        def ren(k):
+            if isinstance(k, str) and k.startswith(prefix_old) and not k[len(prefix_old):len(prefix_old) + 1].isdigit():
+                return prefix_new + k[len(prefix_old):]
+            return k
+
+        renamed = {k: v for k, v in todos.items() if ren(k) != k}
         for k, v in renamed.items():
             todos.pop(k)
-            todos.setdefault(prefix_new + k[len(prefix_old):], v)
+            todos.setdefault(ren(k), v)
         for k in ("_prio", "_parked"):
             if isinstance(todos.get(k), dict):
-                todos[k] = {(prefix_new + x[len(prefix_old):] if x.startswith(prefix_old) else x): y
-                            for x, y in todos[k].items()}
+                todos[k] = {ren(x): y for x, y in todos[k].items()}
             elif isinstance(todos.get(k), list):
-                todos[k] = [prefix_new + x[len(prefix_old):] if isinstance(x, str) and x.startswith(prefix_old)
-                            else x for x in todos[k]]
+                todos[k] = [ren(x) for x in todos[k]]
         save_todos()
         done.append(tag)
         changed = True

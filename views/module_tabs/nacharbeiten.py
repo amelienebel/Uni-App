@@ -419,7 +419,8 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
                      disabled=not topics.minitopics(data, lec["id"])):
         st.code(nacharbeit.minitopic_list(data, lec["id"]), language=None, wrap_lines=True)
     wkey = f"nach_done_{module_id}_{lec['id']}"
-    done_button(c2, "Nacharbeit erledigt", done, None, wkey, callback=set_done,
+    word = planner.review_word(get_module(load_config(), module_id), lec)
+    done_button(c2, f"{word} erledigt", done, None, wkey, callback=set_done,
                 args=(module_id, lec, "nacharbeit", not done))
     with st.form(f"nachform_{module_id}_{lec['id']}"):
         text = st.text_area("Zusammenfassung aus dem Chat", item.get("text", ""), height=260,

@@ -56,6 +56,7 @@ def open_training(module_id: str) -> None:
 KIND_STYLE = {
     "Upload": ("upload_file", "blue", "Upload"),
     "Nacharbeit": ("forum", "yellow", "Nacharbeit"),
+    "Vorbereiten": ("forum", "yellow", "Vorbereiten"),
     "Check 1": ("fact_check", "violet", "Check 1"),
     "Check 2": ("fact_check", "violet", "Check 2"),
     "Nacharbeiten": ("edit_note", "blue", "Nacharbeiten"),

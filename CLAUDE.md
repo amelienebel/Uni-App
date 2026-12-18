@@ -294,6 +294,17 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
 - Antworten: Statistik-Blatt fällig am Dienstag nach der Donnerstags-Vorlesung; 2. Durchgang Übungsblätter ab
   26.12.2026; Kalender OHNE Drag-&-Drop-Komponente (F13: Blöcke per Klick verschieben); alle übrigen Vorschläge im Plan angenommen.
 
+## Teil 2 (Plan: `TEIL2_PLAN.md`, Antworten dort unter „Entscheidungen“, in Etappen)
+- **E1 (fertig):** ExRW-Vorlesung 18.01.2027 fällt aus, Rest +1 Woche (bis 08.02.), Übungsblätter und
+  Extra-Sessions ebenso; `storage.LECTURE_MOVES` verschiebt auch Einheiten-IDs `ex:<Woche>:<Index>` (Backup
+  `data/backups/vor-terminen-<Modul>_<Zeit>/` vorher, spätere Termine zuerst). ExRW-Übungsklausur 10.02. (8–10) /
+  11.02. (16–18). Vorbereiten statt Nacharbeit (`module.prepare` {from, days_before}, `planner.prepares`/
+  `review_word`/`nacharbeit_due`): gleicher Schlüssel `…:nacharbeit`, Art „Nacharbeit“, To-do-Feld `label`
+  „Vorbereiten“ (Etikett/Pille/Reiter/Erledigt-Knopf). Q&A-Termine ohne Nacharbeit (`lectures[].no_review`, Pille
+  „optional“). VWL-Tutoriumsblätter mit festen Fristen (`deadlines.tutorial_due_dates`). Mathe-Puffer-To-do entfernt.
+  Kalender in der Wochenübersicht oben; Satz zum Apple-Kalender und „KI aktiv …“ entfernt. Termine bis zur letzten
+  Klausur sichtbar (`storage.planning_end`), Semesterende nur Information. Tests: `tests/test_teil2.py`.
+
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als
   Maßstab ein (`learning.exam_style_material`), was relevant ist. Kurze Karten, Anzahl nach Ermessen (keine feste

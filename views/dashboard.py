@@ -126,7 +126,7 @@ def _todo_widget(t: dict, cfg: dict, modules_data: dict, todo_state: dict, monda
     with st.container(key=f"tdrow_{module['id']}_{place}_{re.sub(r'[^0-9A-Za-z]', '_', t['key'])}"):
         c0, c1, c2, c3 = st.columns([0.5, 7, 3, 1.5], vertical_alignment="center")
         c0.checkbox("Erledigt", key=key, on_change=toggle_todo, args=(t, key), label_visibility="collapsed")
-        c1.button(f"**{module['short']}** · " + (f"{kind_icon(t['kind'])} " if with_kind else "") + todo_text(t),
+        c1.button(f"**{module['short']}** · " + (f"{kind_icon(t.get('label') or t['kind'])} " if with_kind else "") + todo_text(t),
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
                   help=t["title"])
         c2.caption(f"Frist: {planner.format_due(t['due'], now)}"
@@ -148,7 +148,7 @@ def _todo_chip(t: dict, cfg: dict, modules_data: dict, todo_state: dict, now: da
     with st.container(key=f"chip_{state}_{module['id']}_{key}"):
         prio = prio_of(t["key"])
         st.button(f"{mark}**{module['short']}**" + (f" · {prio}" if prio else "")
-                  + f"  \n{kind_icon(t['kind'])} {_short_label(t)}", key=f"chipbtn_{key}",
+                  + f"  \n{kind_icon(t.get('label') or t['kind'])} {_short_label(t)}", key=f"chipbtn_{key}",
                   type="tertiary",
                   on_click=open_todo, args=(t,), help=t["title"])
 
@@ -315,6 +315,13 @@ def render(cfg: dict) -> None:
                 for mid, n in counts.items():
                     _card_chip(cfg, mid, n, day == now, f"{day:%Y%m%d}_c_{mid}")
 
+    if planner.EXAM_PREP_V2:  # Kalender mit Lernblöcken (offene To-dos der Woche) – ganz oben
+        from views import calendar_view
+
+        open_todos = [t for t in todos if not planner.todo_done(t, modules_data, todo_state)
+                      and t["kind"] not in ("Aufgabe",)]
+        calendar_view.render(cfg, monday, open_todos, now)
+
     # --- Aufgaben dieser Woche (abhaken & verschieben) ---------------------------
     h1, h2 = st.columns([3, 1], vertical_alignment="bottom")
     h1.subheader(":material/checklist: Aufgaben dieser Woche")
@@ -340,13 +347,6 @@ def render(cfg: dict) -> None:
                     _todo_widget(t, cfg, modules_data, todo_state, monday, now, place="list", compact=False,
                                  with_kind=name == NEXT_GROUP)
     parked_list(cfg, parked, f"week_{monday.isoformat()}")
-
-    if planner.EXAM_PREP_V2:  # Kalender mit Lernblöcken (offene To-dos der Woche)
-        from views import calendar_view
-
-        open_todos = [t for t in todos if not planner.todo_done(t, modules_data, todo_state)
-                      and t["kind"] not in ("Aufgabe",)]
-        calendar_view.render(cfg, monday, open_todos, now)
 
     st.divider()
     with st.expander("Kapitelstatus aller Module", expanded=False):

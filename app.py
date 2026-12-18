@@ -488,10 +488,7 @@ def sidebar() -> None:
                 st.rerun()
         elif not sync_status["error"]:
             st.caption("Alles im Cloud-Speicher gesichert.")
-    if ai.is_available():
-        model = ai.model_overview()
-        st.caption(f"KI aktiv · {model}")
-    else:
+    if not ai.is_available():
         st.caption("Kein API-Key – Offline-Modus")
 
 

@@ -139,8 +139,10 @@ def lectures_on(cfg: dict, schedule: list[dict], breaks, day: date) -> list[dict
     """Vorlesungen laut Stundenplan an einem Tag (ohne Ferien und ausgefallene Termine)."""
     from utils.storage import in_timetable
 
-    sem_start, sem_end = semester_dates(cfg)
-    if not sem_start <= day <= sem_end or planner.break_for(day, breaks):
+    from utils.storage import planning_end
+
+    sem_start, _ = semester_dates(cfg)
+    if not sem_start <= day <= planning_end(cfg) or planner.break_for(day, breaks):
         return []
     out = []
     for ev in planner.week_events(schedule, planner.monday_of(day)):

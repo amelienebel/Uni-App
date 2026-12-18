@@ -321,6 +321,20 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Aussagen richtig, SC Neben-MT halbe Punkte zur Null gerundet; `sessions._book` je MT mit Schnappschüssen
   `mastery_before_extra`, `rerate` entsprechend). Modul-Reiter „Priorität“ (früher Fokus): aktiv → Tabelle mit
   Analyse-/eigener Priorität und Punkten, sonst alter Fokus. Klausurvorbereitung: sicher = Ziel erreicht.
+- **E3a (fertig, Teil 1 von Etappe 3):** Feste MT-Nummern `mt["nr"]` (Text, je Vorlesung; `topics.ensure_numbers`
+  beim Laden über `storage._freeze_mt_numbers`, erstes Mal mit Backup `vor-mt-nummern-<Modul>_<Zeit>`; Reihenfolge wie
+  bisher „Minithemen für den Chat“, ausgeblendete danach; neue = nächste freie, `nr_max` je Vorlesung, Neu-Erstellen
+  der Minithemen behält Nummern; `topics.by_nr`/`mt_nr`; Nacharbeit-Liste und -Zuordnung nutzen sie). Import der
+  Analyse ohne KI (`utils/analysis_import.py`: Word-Datei per python-docx oder Text aus dem Analysefeld; Tabellen
+  Minithemen / Themenblöcke / Übungsaufgaben am Kopf erkannt; `preview` speichert nichts: je MT Name Analyse vs. App
+  (`name_matches`), mehrere Zeilen → höhere Prio + Markierung, MT ohne Zeile → häufigste Prio des Blocks der
+  nächsten Zeile (`from_block`), nicht lesbare Zeilen, nicht gefundene MT; `apply` mit Backup `vor-analyse-…`, nur
+  ausgewählte MT, nur `analysis` (+ block/teilthema/beleg), eigene nie; `data["blocks"]`, `data["analysis_tasks"]`
+  für später). Vorausgewählt nur passende Namen. Reiter „Priorität“: Aufklapper „Analyse importieren“, Tabelle mit
+  MT, Block, Beleg, „ohne Analyse“/„(Fokus)“/„(Block)“, Analysestand. Auswahl in zwei Stufen nach Klausuranteil der
+  Blöcke (`analysis_import.block_shares`, `sessions._by_blocks`). Klausurvorbereitung „Je Themenblock x von y sicher“.
+  I&F-Blatt „Tutorium: Q&A“ entfällt (`exercises[].removed`, Nummern der anderen bleiben).
+  Offen (E3b): Klausurprofil, Teilen, Nacharbeit-/Blatt-Einfügen ohne KI, 2. Durchgang je Aufgabe.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

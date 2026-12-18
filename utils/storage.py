@@ -333,6 +333,30 @@ def _apply_lecture_moves(module_id: str, data: dict) -> bool:
     return changed
 
 
+def _freeze_mt_numbers(module_id: str, data: dict) -> bool:
+    """Teil 2: feste MT-Nummern. Beim allerersten Vergeben vorher ein Backup."""
+    from utils import topics
+
+    if not data.get("topics"):
+        return False
+    first = not data.get("mt_numbers_frozen")
+    if first and not any(mt.get("nr") is None for m in data["topics"].values() for t in m.get("topics", [])
+                         for mt in t.get("minitopics", [])):
+        data["mt_numbers_frozen"] = now_iso()
+        return True
+    probe = json.loads(json.dumps(data["topics"]))
+    if not topics.ensure_numbers({"topics": probe}):
+        return False
+    if first and (MODULE_DIR / f"{module_id}.json").exists():
+        from utils import migration
+
+        migration.make_backup(f"vor-mt-nummern-{module_id}_{datetime.now():%Y-%m-%d_%H%M%S}",
+                              reason="Backup vor dem Einfrieren der MT-Nummern (Teil 2)")
+    topics.ensure_numbers(data)
+    data.setdefault("mt_numbers_frozen", now_iso())
+    return True
+
+
 def load_module(module_id: str) -> dict:
     key = f"_module_{module_id}"
     if key not in st.session_state:
@@ -344,6 +368,7 @@ def load_module(module_id: str) -> dict:
         data.setdefault("formulas", [])
         migrated = _apply_syllabus_update(data, module_cfg, default)
         migrated = _apply_lecture_moves(module_id, data) or migrated
+        migrated = _freeze_mt_numbers(module_id, data) or migrated
         # Neue Blatt-Zuordnung aus config.json: von Hand gesetzte Kapitel der Übungen einmalig verwerfen
         ex_version = int(module_cfg.get("exercise_chapters_version", 0))
         if ex_version > int(data.get("exercise_chapters_version", 0)):

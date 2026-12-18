@@ -367,6 +367,31 @@ def _extras(data: dict, mt: dict, pool: list[dict], pts: dict, cfg: dict) -> lis
     return [m for m in near if m["lecture_id"] == mt["lecture_id"]][:EXTRA_MTS]
 
 
+def _by_blocks(data: dict, ranked: list[dict], w: dict[str, float]) -> list[dict]:
+    """Teil 2, Etappe 3: Auswahl in zwei Stufen, wenn die Analyse Themenblöcke hat. Erst der Block (Klausuranteil ×
+    mittleres Gewicht seiner noch offenen Minithemen, geteilt durch schon gewählte + 1), dann darin das Minithema mit
+    dem höchsten Gewicht. Ohne Blöcke bleibt die Reihenfolge nach Gewicht."""
+    from utils import analysis_import
+
+    shares = analysis_import.block_shares(data)
+    if not shares:
+        return ranked
+    default = sum(shares.values()) / len(shares)
+    groups: dict[str, list[dict]] = {}
+    for m in ranked:  # schon nach Gewicht sortiert
+        groups.setdefault(analysis_import.block_of(data, m) or "", []).append(m)
+    picks = {b: 0 for b in groups}
+    out = []
+    while any(groups.values()):
+        def score(b: str) -> float:
+            rest = groups[b]
+            return shares.get(b, default) * (sum(w[m["id"]] for m in rest) / len(rest)) / (picks[b] + 1)
+        best = max((b for b in groups if groups[b]), key=score)
+        out.append(groups[best].pop(0))
+        picks[best] += 1
+    return out
+
+
 def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date | None = None,
                  days_left: int | None = None, fmt: str | None = None, only: set[str] | None = None) -> list[dict]:
     """Teil 2 (ohne KI): Gewicht = Faktor × (Ziel − Punkte), sichere Themen mit Mindestlücke.
@@ -392,6 +417,7 @@ def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date
                 chosen.append(m)
 
     by_weight = sorted(fresh, key=lambda m: (-w[m["id"]], mastery.last_asked(data, m), order[m["lecture_id"]]))
+    by_weight = _by_blocks(data, by_weight, w)
     new = [m for m in by_weight if not mastery.covered(data, m)]
     quiz_days = max(1, (days_left if days_left is not None else 30) - 2)
     new_quota = min(n, max(round(n * NEW_SHARE), -(-len(new) // quiz_days)))

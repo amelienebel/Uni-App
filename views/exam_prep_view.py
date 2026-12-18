@@ -67,6 +67,19 @@ def _knowledge_v2(data: dict) -> None:
     pts = {m["id"]: points.points(data, m, cfg=cfg) for m in mts}
     sure = [m for m in mts if pts[m["id"]] >= points.target(data, m, cfg)]
     st.progress(len(sure) / len(mts), text=f"{len(sure)} von {len(mts)} Minithemen sicher")
+    if data.get("blocks"):
+        from utils import analysis_import
+
+        shares = analysis_import.block_shares(data)
+        groups: dict[str, list[dict]] = {}
+        for m in mts:
+            groups.setdefault(analysis_import.block_of(data, m) or "ohne Block", []).append(m)
+        lines = []
+        for name, items in sorted(groups.items(), key=lambda kv: -shares.get(kv[0], 0)):
+            ok = sum(1 for m in items if pts[m["id"]] >= points.target(data, m, cfg))
+            lines.append(f"**{name}** · {ok} von {len(items)} sicher")
+        with st.expander("Je Themenblock"):
+            st.markdown("  \n".join(lines))
     rest = sorted((m for m in mts if m not in sure), key=lambda m: -points.weight(data, m, cfg, pts[m["id"]]))
     if rest:
         with st.expander(f"Noch nicht sicher ({len(rest)})"):

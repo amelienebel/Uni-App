@@ -1,4 +1,4 @@
-# Umsetzungsplan Teil 2 (18.12.2026, Etappen 1 und 2 umgesetzt)
+# Umsetzungsplan Teil 2 (18.12.2026, Etappen 1, 2 und 3a umgesetzt)
 
 Nichts davon ist umgesetzt. Offene Fragen stehen am Ende (F1 bis F24). Wo ich eine Antwort brauche, steht im Text
 „→ F…“. Wo ein Vorschlag von mir steht, gilt er nur, wenn du ihn freigibst.
@@ -25,6 +25,7 @@ Nichts davon ist umgesetzt. Offene Fragen stehen am Ende (F1 bis F24). Wo ich ei
   V7 MT 20, 21 = V6 MT 35, 36 (Winkel).
 - F20: Häufigkeit z. B. „neu 3 von 3; alt 9 von 9“, Punkte z. B. „30 (6 Aufgaben: WS24 A12, A13; …)“. Klausurpunkte,
   wo bekannt, sonst bestimmt „neu n von m“ den Anteil.
+- I&F-Blatt „Tutorium: Q&A“ entfällt (Fragestunde ohne Aufgaben). Etappe 3 freigegeben: Import wiederholbar, Vorschau mit Namen und Abweichungen, eigene Prio nie überschrieben, MT ohne Zeile = häufigste Prio des Blocks (markiert), Module ohne Analyse Prio 2 „ohne Analyse“.
 - F21: nur der Apple-Kalender-Satz entfällt. F22: ja.
 - F23: gleiche Art im selben Modul → gleiche Art in allen Modulen → Startwert.
 - F24: Quiz-Block flexibel am Ende des Tages, rutscht nicht auf morgen, entfällt ohne Zeit.

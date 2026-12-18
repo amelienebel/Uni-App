@@ -464,6 +464,48 @@ def minitopics(data: dict, lec_id: str | None = None, include_excluded: bool = F
     return result
 
 
+def _nr_key(nr) -> tuple:
+    import re
+
+    m = re.fullmatch(r"(\d+)([a-z]*)", str(nr or ""))
+    return (int(m.group(1)), m.group(2)) if m else (10 ** 6, str(nr))
+
+
+def ensure_numbers(data: dict) -> bool:
+    """Teil 2: feste MT-Nummer je Vorlesung (`mt["nr"]`, Text wie "12" oder später "12a"). Beim ersten Mal genau die
+    bisherige Nummer aus „Minithemen für den Chat“ (Reihenfolge ohne ausgeblendete), ausgeblendete danach. Danach ändert
+    sich nichts mehr; neue Minithemen bekommen die nächste freie Nummer ihrer Vorlesung. True = etwas vergeben."""
+    changed = False
+    for entry in (data.get("topics") or {}).values():
+        all_mts = [mt for topic in entry.get("topics", []) for mt in topic.get("minitopics", [])]
+        seen: set[str] = set()
+        for mt in all_mts:  # doppelte Nummern (z. B. nach dem Verschieben) → neu vergeben
+            if mt.get("nr") is not None:
+                if str(mt["nr"]) in seen:
+                    mt.pop("nr")
+                else:
+                    seen.add(str(mt["nr"]))
+        missing = [mt for mt in all_mts if mt.get("nr") is None]
+        if not missing:
+            continue
+        nxt = max([_nr_key(n)[0] for n in seen if _nr_key(n)[0] < 10 ** 6] + [int(entry.get("nr_max") or 0)]) + 1
+        for mt in sorted(missing, key=lambda m: bool(m.get("excluded"))):
+            mt["nr"] = str(nxt)
+            nxt += 1
+        entry["nr_max"] = nxt - 1
+        changed = True
+    return changed
+
+
+def mt_nr(mt: dict) -> str:
+    return str(mt.get("nr") or "?")
+
+
+def by_nr(data: dict, lec_id: str) -> dict[str, dict]:
+    """MT-Nummer → Minithema einer Vorlesung (auch ausgeblendete)."""
+    return {str(m["nr"]): m for m in minitopics(data, lec_id, include_excluded=True) if m.get("nr") is not None}
+
+
 def find_minitopic(data: dict, mt_id: str) -> dict | None:
     return next((m for m in minitopics(data, include_excluded=True) if m["id"] == mt_id), None)
 
@@ -532,6 +574,8 @@ def create_topics(cfg: dict, module_id: str, lec: dict, lecs: list[dict], progre
     old_ids = {(t["title"].lower(), m["title"].lower()): (t["id"], m["id"], m.get("excluded", False))
                for t in old.get("topics", []) for m in t.get("minitopics", [])}
     old_topic_ids = {t["title"].lower(): t["id"] for t in old.get("topics", [])}
+    old_nrs = {m["id"]: m["nr"] for t in old.get("topics", []) for m in t.get("minitopics", []) if m.get("nr")}
+    old_max = max([_nr_key(n)[0] for n in old_nrs.values() if _nr_key(n)[0] < 10 ** 6] + [old.get("nr_max", 0)])
     topics_by_title: dict[str, dict] = {}
     topics, no_mt = [], []
     amap = data.setdefault("archive_map", {})
@@ -558,6 +602,8 @@ def create_topics(cfg: dict, module_id: str, lec: dict, lecs: list[dict], progre
                       "importance": m["importance"], "summary": m["summary"].strip(),
                       "slides": [{"doc_id": doc["id"], "pages": sorted(set(m["pages"]))}] if doc and m["pages"] else [],
                       "excluded": bool(prev and prev[2])}
+                if prev and old_nrs.get(prev[1]):
+                    mt["nr"] = old_nrs[prev[1]]  # feste MT-Nummer bleibt beim Neu-Erstellen
                 if m["kind"] == "definition" and m["definition_term"].strip():
                     mt["term"] = m["definition_term"].strip()
                     defs.add_definition(data, m["definition_term"], m["definition"], lec["id"], lec.get("chapter_id"),
@@ -572,7 +618,9 @@ def create_topics(cfg: dict, module_id: str, lec: dict, lecs: list[dict], progre
     topics = [t for t in topics if t["minitopics"]]
     if not topics:
         raise ai.AIError("Claude hat keine Minithemen geliefert – bitte noch einmal versuchen.")
-    data.setdefault("topics", {})[lec["id"]] = {"created_at": now_iso(), "topics": topics, "no_minitopic": no_mt}
+    data.setdefault("topics", {})[lec["id"]] = {"created_at": now_iso(), "topics": topics, "no_minitopic": no_mt,
+                                                "nr_max": old_max}
+    ensure_numbers(data)
     save_module(module_id)
     return sum(len(t["minitopics"]) for t in topics)
 

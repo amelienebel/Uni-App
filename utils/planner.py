@@ -67,8 +67,10 @@ def lectures_of(module_cfg: dict) -> list[dict]:
 
 
 def exercises_of(module_cfg: dict) -> list[dict]:
+    """Übungsblätter mit fester Nummer (index); `removed` (z. B. Fragestunde ohne Aufgaben) fällt weg, die Nummern
+    der anderen bleiben gleich."""
     return [{**ex, "week_of": _d(ex["week_of"]), "due": _d(ex["due"]) if ex.get("due") else None, "index": i}
-            for i, ex in enumerate(module_cfg.get("exercises", []))]
+            for i, ex in enumerate(module_cfg.get("exercises", [])) if not ex.get("removed")]
 
 
 def tasks_of(module_cfg: dict) -> list[dict]:

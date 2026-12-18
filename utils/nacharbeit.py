@@ -132,8 +132,8 @@ def _pages(mt: dict, data: dict) -> str:
 
 def minitopic_list(data: dict, lec_id: str) -> str:
     """Nummerierte Minithemen der Vorlesung zum Mitgeben in den Tutor-Chat (gleiche Nummern wie beim Zuordnen)."""
-    return "\n".join(f"MT {i} · {m['topic']}: {m['title']} ({_pages(m, data)})"
-                     for i, m in enumerate(topics.minitopics(data, lec_id), start=1))
+    return "\n".join(f"MT {topics.mt_nr(m)} · {m['topic']}: {m['title']} ({_pages(m, data)})"
+                     for m in topics.minitopics(data, lec_id))
 
 
 def map_summary(cfg: dict, module_id: str, lec_id: str) -> int:
@@ -144,22 +144,24 @@ def map_summary(cfg: dict, module_id: str, lec_id: str) -> int:
     if not (item.get("text") or "").strip() or not mts:
         return 0
     result = ai.complete_json(MAP_PROMPT.format(
-        text=item["text"], mts="\n".join(f"[{i}] {m['topic']}: {m['title']} ({_pages(m, data)}) – {m.get('summary', '')}"
-                                         for i, m in enumerate(mts, start=1))),
+        text=item["text"], mts="\n".join(f"[{topics.mt_nr(m)}] {m['topic']}: {m['title']} ({_pages(m, data)}) – "
+                                         f"{m.get('summary', '')}" for m in mts)),
         MAP_SCHEMA, max_tokens=8000, effort="low", task="check")
     for m in mts:  # frühere Einstufung aus der Nacharbeit dieser Vorlesung ersetzen
         (data.get("mastery") or {}).get(m["id"], {}).pop("nacharbeit", None)
     practice: list[tuple[dict, str]] = []
+    numbered = {topics.mt_nr(m): m for m in mts}
     linked = 0
     for link in result.get("links", []):
         for nr in sorted(set(link["minitopics"])):
-            if not 1 <= nr <= len(mts):
+            mt = numbered.get(str(nr))
+            if not mt:
                 continue
             linked += 1
             if link["category"] == "ueben":
-                practice.append((mts[nr - 1], link["text"].strip()))
+                practice.append((mt, link["text"].strip()))
             else:
-                mastery.apply_nacharbeit(data, mts[nr - 1], link["category"], link["text"].strip())
+                mastery.apply_nacharbeit(data, mt, link["category"], link["text"].strip())
     for mt, text in practice:
         nach = mastery.entry(data, mt["id"]).get("nacharbeit")
         if nach:

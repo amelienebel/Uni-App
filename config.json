@@ -875,7 +875,8 @@
         {
           "week_of": "2027-01-25",
           "chapter_id": "k8",
-          "title": "Tutorium: Q&A"
+          "title": "Tutorium: Q&A",
+          "removed": true
         }
       ],
       "tasks": [

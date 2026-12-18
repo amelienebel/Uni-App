@@ -341,6 +341,132 @@ def test_pages_open_with_new_points():
         at.session_state["nav"] = label
         at.run(timeout=120)
         assert not at.exception, [e.message for e in at.exception]
+    from utils import analysis_import as ai_
+    from utils.config import load_config
+
+    data = at.session_state["_module_mathe"]
+    data["blocks"] = {"Thema": {"klausurpunkte": 10}}
+    data["priority"]["a"]["block"] = "Thema"
+    tables = {"mts": [["V1", "1", "A", "Thema", "", "Prio 1", ""]], "blocks": [], "tasks": []}
+    data["topics"] = {"vl:2026-10-12": {"topics": [{"id": "t", "title": "T", "minitopics": [
+        {"id": "a", "title": "A", "nr": "1"}, {"id": "b", "title": "B", "nr": "2"}]}]}}
+    at.session_state["aimp_pv_mathe"] = ai_.preview(load_config(), "mathe", data, tables)
     at.sidebar.button(key="navmod_mathe").click()
     at.run(timeout=120)
     assert not at.exception, [e.message for e in at.exception]
+    at.session_state["nav"] = PAGES["examplan"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+
+
+# ---------------------------------------------------------------------------
+# Etappe 3: feste MT-Nummern, Import der Analyse, Themenblöcke
+# ---------------------------------------------------------------------------
+
+def test_fixed_mt_numbers():
+    from utils import topics
+
+    d = {"topics": {"vl1": {"topics": [{"id": "t", "title": "T", "minitopics": [
+        {"id": "a"}, {"id": "x", "excluded": True}, {"id": "b"}]}]}}}
+    assert topics.ensure_numbers(d)
+    nrs = {m["id"]: m["nr"] for m in topics.minitopics(d, include_excluded=True)}
+    assert nrs == {"a": "1", "b": "2", "x": "3"}       # wie „Minithemen für den Chat“, ausgeblendete danach
+    d["topics"]["vl1"]["topics"][0]["minitopics"].insert(0, {"id": "c"})
+    topics.ensure_numbers(d)
+    assert topics.by_nr(d, "vl1")["4"]["id"] == "c" and topics.by_nr(d, "vl1")["1"]["id"] == "a"
+    assert not topics.ensure_numbers(d)
+
+
+def test_iandf_qa_sheet_removed():
+    from utils import planner
+
+    _, mods, _, _ = _ctx()
+    titles = [ex["title"] for ex in planner.exercises_of(mods["invfin"])]
+    assert "Tutorium: Q&A" not in titles
+    idx = [ex["index"] for ex in planner.exercises_of(mods["invfin"])]
+    assert 9 not in idx and idx == list(range(len(idx)))   # Nummern der anderen Blätter bleiben
+
+
+def test_analysis_parsing_helpers():
+    from utils import analysis_import as ai_
+
+    assert ai_.mt_refs("1–4; V6 19–21", 7) == [(7, "1"), (7, "2"), (7, "3"), (7, "4"), (6, "19"), (6, "20"),
+                                                (6, "21")]
+    assert ai_.mt_refs("V3 MT 25, 33; V2 MT 56", None) == [(3, "25"), (3, "33"), (2, "56")]
+    assert ai_.mt_refs("[kein MT]", None) == []
+    assert ai_.lecture_nr("V7 (und V6 19–36)") == 7 and ai_.lecture_nr("V02") == 2
+    assert [ai_.parse_prio(x) for x in ("Prio 1", "2", "Streichen", "Priorität 3", "?")] == ["1", "2", "streichen",
+                                                                                           "3", None]
+    assert ai_.parse_freq("neu 2 von 3; alt 7 von 9") == (2, 3)
+    assert ai_.parse_points("30 (6 Aufgaben: WS24 A12)") == 30.0
+    tables = ai_.text_tables("V\tMT\tThema\tThemenblock\tTeilthema\tPriorität\tBeleg\n"
+                             "V1\t1, 2\tMengen\tMengen\tx\tPrio 1\tWS24 A1\n\n"
+                             "| Themenblock | Klausurpunkte | Häufigkeit | Teilthemen |\n|---|---|---|---|\n"
+                             "| Mengen | 15 | neu 3 von 3 | a |\n| Abbildungen | – | neu 1 von 3 | b |")
+    c = ai_.classify(tables)
+    assert len(c["mts"]) == 1 and len(c["blocks"]) == 2
+    assert ai_.name_matches("Stetigkeit: Idee", "Stetige Funktionen") and not ai_.name_matches("Matrix", "Folgen")
+
+
+def test_analysis_preview_and_apply():
+    from utils import analysis_import as ai_, points
+    from utils.config import load_config
+    from utils.storage import load_module, save_module
+
+    cfg = load_config()
+    data = load_module("mathe")
+    data["topics"] = {
+        "vl:2026-10-12": {"topics": [{"id": "t1", "title": "Mengen", "minitopics": [
+            {"id": "m1", "title": "Mengen nach Cantor", "nr": "1"}, {"id": "m2", "title": "Intervalle", "nr": "2"},
+            {"id": "m3", "title": "Etwas ganz anderes", "nr": "3"}, {"id": "m4", "title": "Rest", "nr": "4"}]}]},
+        "vl:2026-11-09": {"topics": [{"id": "t6", "title": "Vektoren", "minitopics": [
+            {"id": "v19", "title": "Vektoren Addition", "nr": "19"}]}]},
+        "vl:2026-11-16": {"topics": [{"id": "t7", "title": "Vektoren", "minitopics": [
+            {"id": "w1", "title": "Vektoren Spalte", "nr": "1"}]}]}}
+    data["priority"] = {"m1": {"own": "3"}}
+    save_module("mathe")
+    tables = {"mts": [["V1", "1, 2", "Menge nach Cantor, Intervalle", "Mengen", "", "Prio 1", "SS25 A2"],
+                      ["V1", "3", "Potenzmenge", "Mengen", "", "Prio 2", ""],
+                      ["V7 (und V6 19–36)", "1; V6 19", "Vektoren: Spalte", "Vektoren", "", "Prio 2", ""],
+                      ["V9", "40", "gibt es nicht", "LP", "", "Prio 1", ""], ["kaputt", "", "", "", "", "", ""]],
+              "blocks": [["Mengen", "15 (WS24 A1)", "neu 3 von 3", ""], ["Vektoren", "", "neu 1 von 3", ""]],
+              "tasks": [["2", "A1", "V1 MT 1–2", "hoch", "wiederholen", "", ""]]}
+    pv = ai_.preview(cfg, "mathe", data, tables)
+    by = {r["mt"]["id"]: r for r in pv["rows"]}
+    assert by["m1"]["prio"] == "1" and by["m1"]["own"] == "3" and by["v19"]["prio"] == "2"
+    assert by["m3"]["matches"] is False and not ai_.default_take(by["m3"])        # Name weicht ab → nicht vorausgewählt
+    assert by["m4"]["from_block"] and by["m4"]["prio"] == "1"                     # ohne Zeile: häufigste im Block
+    assert pv["missing"] and pv["unreadable"] == ["kaputt |  |  |  |  |  | "]
+    assert ai_.apply("mathe", pv, {"m1", "m2", "v19", "w1"}) == 4
+    data = load_module("mathe")
+    assert data["priority"]["m1"] == {**data["priority"]["m1"], "own": "3", "analysis": "1", "source": "analyse"}
+    assert points.priority(data, {"id": "m1"}) == "3"                            # eigene bleibt
+    assert "m3" not in data["priority"] and data["blocks"]["Mengen"]["klausurpunkte"] == 15
+    assert data["analysis_tasks"][0]["refs"] == ["1:1", "1:2"]
+    shares = ai_.block_shares(data)
+    assert shares["Mengen"] > shares["Vektoren"] > 0
+
+
+def test_mathe_analysis_docx_if_present():
+    """Die echte Mathe-Analyse (nur wenn die Datei in dieser Umgebung liegt): alle Zeilen lesbar."""
+    from utils import analysis_import as ai_
+
+    path = Path("/root/.claude/uploads/bcda1196-feea-5068-b4e4-d5324fe89ecc/"
+                "61476a15-Mathe-Klausur_Analyse_und_Lernplan.docx")
+    if not path.exists():
+        pytest.skip("Analyse nicht vorhanden")
+    c = ai_.classify(ai_.docx_tables(path.read_bytes())[0])
+    assert len(c["mts"]) > 200 and len(c["blocks"]) == 15
+    assert all(ai_.lecture_nr(r[0]) and ai_.parse_prio(r[5]) and ai_.mt_refs(r[1], ai_.lecture_nr(r[0]))
+               for r in c["mts"])
+
+
+def test_by_blocks_two_stage():
+    from utils import sessions
+
+    d = {"blocks": {"Groß": {"klausurpunkte": 30}, "Klein": {"klausurpunkte": 10}},
+         "priority": {"g1": {"block": "Groß"}, "g2": {"block": "Groß"}, "k1": {"block": "Klein"}}}
+    ranked = [{"id": "k1"}, {"id": "g1"}, {"id": "g2"}]
+    w = {"k1": 10.0, "g1": 6.0, "g2": 6.0}
+    out = [m["id"] for m in sessions._by_blocks(d, ranked, w)]
+    assert out[0] == "g1" and set(out) == {"k1", "g1", "g2"}

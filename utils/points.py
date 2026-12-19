@@ -155,9 +155,14 @@ def events(data: dict, mt_id: str) -> list[dict]:
     return out
 
 
+FLOOR_BELOW = 2  # Verfall höchstens bis 2 Punkte unter das Ziel (nie unter 0)
+
+
 def points(data: dict, mt: dict, today: date | None = None, cfg: dict | None = None,
            with_log: bool = False):
-    """Aktueller Punktestand (0–12). `with_log` liefert zusätzlich die Einzelschritte (für die Vorschau)."""
+    """Aktueller Punktestand (0–12). `with_log` liefert zusätzlich die Einzelschritte (für die Vorschau).
+    Verfall: rückwirkend ab der letzten Frage, nach jeder Frist ohne Frage −1, auch unter dem Ziel, aber nie mehr
+    als 2 Punkte darunter und nie unter 0; nie gefragte Minithemen verfallen nicht."""
     cfg = cfg or config()
     today = today or date.today()
     tgt = target(data, mt, cfg)
@@ -170,7 +175,7 @@ def points(data: dict, mt: dict, today: date | None = None, cfg: dict | None = N
         nonlocal p, anchor
         if anchor is None:
             return
-        while p >= tgt and anchor + timedelta(days=period) <= until:
+        while p > max(tgt - FLOOR_BELOW, 0) and anchor + timedelta(days=period) <= until:
             anchor += timedelta(days=period)
             p = _clamp(p - 1)
             log.append({"date": anchor.isoformat(), "kind": "verfall", "delta": -1, "text": "Verfall", "after": p})
@@ -179,7 +184,7 @@ def points(data: dict, mt: dict, today: date | None = None, cfg: dict | None = N
         d = date.fromisoformat(ev["date"])
         decay(d)
         p = _clamp(p + ev["delta"])
-        if ev["kind"] == "frage" or anchor is None:
+        if ev["kind"] == "frage":  # nie gefragt → kein Datum → kein Verfall
             anchor = d
         log.append({**ev, "after": p})
     decay(today)
@@ -332,16 +337,15 @@ def restore_backup(backup: str) -> int:
 
 
 def overdue(data: dict, mt: dict, today: date | None = None, cfg: dict | None = None) -> int | None:
-    """Tage über der Frist seit der letzten Frage (nie gefragt: seit dem ersten Ereignis); None = nicht überfällig."""
+    """Tage über der Frist seit der letzten Frage; None = nicht überfällig oder nie gefragt."""
     from utils.mastery import peek
 
     cfg = cfg or config()
     today = today or date.today()
     hist = [h["date"] for h in peek(data, mt["id"]).get("history") or []]
-    evs = events(data, mt["id"])
-    if not evs:
+    if not hist:
         return None
-    last = date.fromisoformat(max(hist) if hist else evs[0]["date"])
+    last = date.fromisoformat(max(hist))
     over = (today - last).days - decay_days(data, mt, cfg)
     return over if over >= 0 else None
 

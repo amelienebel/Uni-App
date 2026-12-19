@@ -375,7 +375,8 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Blöcke ergänzen/überschreiben mit Änderungsliste (`block_changes`), Aufgaben nur für Blätter der Datei,
   Klausurprofil nur nach Häkchen (`update_profile`, bei Teilimport gefragt). D: Verfall je Priorität
   (settings["points"]["decay"] 1:7 / 2:10 / 3:14 / streichen:21, Einstellungen → Ziele und Faktoren), rückwirkend,
-  nach jeder weiteren Frist −1 (nur auf/über dem Ziel), Tabelle „überfällig“ in „Umstellung Punkte“
+  nach jeder weiteren Frist −1, auch unter dem Ziel, aber nie mehr als 2 unter das Ziel (`points.FLOOR_BELOW`) und nie
+  unter 0; nie gefragte Minithemen verfallen nicht (seit 19.12.), Tabelle „überfällig“ in „Umstellung Punkte“
   (`points.overdue_summary`). E: Spalte „Name in der App“ in der Import-Vorschau.
 
 ## Teil 2, Etappe 4: Tagesplan (fertig, 19.12.)

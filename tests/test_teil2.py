@@ -200,7 +200,10 @@ def test_points_decay_per_priority_retroactive():
     assert points.points(d, mt, today=date(2026, 12, 11), cfg=CFG) == 10
     assert points.points(d, mt, today=date(2026, 12, 12), cfg=CFG) == 9   # 10 Tage nach der letzten Frage, rückwirkend
     assert points.points(d, mt, today=date(2026, 12, 22), cfg=CFG) == 8   # nach jeder weiteren Frist erneut
-    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 6     # nicht unter das Ziel 7 − 1
+    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 5     # unter dem Ziel weiter, max. 7 − 2
+    d["mastery"]["b"] = {"nacharbeit": {"rating": "sicher", "date": "2026-11-01"}}  # nie gefragt
+    assert points.points(d, {"id": "b"}, today=date(2027, 3, 1), cfg=CFG) == 3     # kein Verfall
+    assert points.overdue(d, {"id": "b"}, today=date(2027, 3, 1), cfg=CFG) is None
     assert points.overdue(d, mt, today=date(2026, 12, 12), cfg=CFG) == 0
     assert points.overdue(d, mt, today=date(2026, 12, 11), cfg=CFG) is None
     d["priority"] = {"a": {"own": "1"}}                                    # Prio 1: Ziel 10, Frist 7 Tage
@@ -270,7 +273,7 @@ def test_switch_on_off_keeps_old_fields():
 
     data = load_module("mathe")
     data["topics"] = _data()["topics"]
-    data["mastery"] = {"a": {"history": [_hist("2026-12-01", True, "einfach")], "asked": 1}}
+    data["mastery"] = {"a": {"history": [_hist(date.today().isoformat(), True, "einfach")], "asked": 1}}
     data["focus"] = {"a": {"level": "altklausur", "by": "user"}}
     save_module("mathe")
     before = copy.deepcopy({k: v for k, v in data.items()})

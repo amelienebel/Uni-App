@@ -159,11 +159,30 @@ def _priority_table(module_id: str, data: dict, mts: list[dict], lecs: list[dict
 # Import der Analyse (ohne KI) mit Vorschau
 # ---------------------------------------------------------------------------
 
+PRIO_CHOICES = [points.PRIO_LABELS[p] for p in points.PRIOS]
+UNASSIGNED = "– nicht zugeordnet –"
+IGNORE_LABEL = "ignorieren"
+FILTERS = ["Alle", "Name weicht ab", "Nicht gefunden", "Ohne Zeile", "Doppelt", "Ändert sich", "Von mir geändert",
+           "Markiert"]
+
+
+def _mt_labels(cfg: dict, module_id: str, data: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """Minithema → „V2 MT 45 · Titel“ (und zurück) für die Zuordnung."""
+    from utils import sessions
+
+    by_id = {}
+    for lec in sessions.lectures(cfg, module_id, data):
+        for m in sorted(topics.minitopics(data, lec["id"], include_excluded=True),
+                        key=lambda m: topics._nr_key(m.get("nr"))):
+            by_id[m["id"]] = f"V{lec['nr']} MT {topics.mt_nr(m)} · {m['title']}"
+    return by_id, {v: k for k, v in by_id.items()}
+
+
 def _import_section(cfg: dict, module_id: str, data: dict) -> None:
     from utils import analysis_import
 
-    pv_key = f"aimp_pv_{module_id}"
-    with st.expander("Analyse importieren", icon=":material/upload_file:", expanded=pv_key in st.session_state):
+    draft = analysis_import.load_draft(data)
+    with st.expander("Analyse importieren", icon=":material/upload_file:", expanded=draft is not None):
         up = st.file_uploader("Analyse (Word-Datei)", type=["docx"], key=f"aimp_file_{module_id}")
         c1, c2 = st.columns(2)
         source = None
@@ -175,85 +194,211 @@ def _import_section(cfg: dict, module_id: str, data: dict) -> None:
                      disabled=not focus.analysis(data).get("text", "").strip()):
             source = analysis_import.classify(analysis_import.text_tables(focus.analysis(data).get("text", "")))
         if source is not None:
-            st.session_state[pv_key] = analysis_import.preview(cfg, module_id, data, source)
-            st.session_state[f"aimp_ver_{module_id}"] = st.session_state.get(f"aimp_ver_{module_id}", 0) + 1
-        pv = st.session_state.get(pv_key)
-        if pv:
-            _preview(module_id, pv)
+            draft = analysis_import.new_draft(analysis_import.preview(cfg, module_id, data, source))
+            analysis_import.save_draft(module_id, draft)
+            _bump(module_id)
+        if draft:
+            _preview(cfg, module_id, load_module(module_id), draft)
 
 
-def _preview(module_id: str, pv: dict) -> None:
+def _bump(module_id: str) -> None:
+    st.session_state[f"aimp_ver_{module_id}"] = st.session_state.get(f"aimp_ver_{module_id}", 0) + 1
+
+
+def _hint(r: dict) -> str:
+    parts = {"name": "Name weicht ab", "missing": "nicht gefunden", "block": "ohne Zeile (Block)"}.get(r["status"])
+    out = [parts] if parts else []
+    if r["ignored"]:
+        out.append("ignoriert")
+    if r["conflict"]:
+        out.append("doppelt" + (" · gilt" if r["wins"] else ""))
+    if r["changed"]:
+        out.append("von mir geändert")
+    if r["own"]:
+        out.append(f"eigene: {points.PRIO_LABELS[r['own']]}")
+    return " · ".join(out)
+
+
+def _visible(rs: list[dict], flt: str, lec: int | None) -> list[dict]:
+    test = {"Alle": lambda r: True, "Name weicht ab": lambda r: r["status"] == "name",
+            "Nicht gefunden": lambda r: r["status"] == "missing", "Ohne Zeile": lambda r: r["status"] == "block",
+            "Doppelt": lambda r: r["conflict"], "Ändert sich": lambda r: r["take"] and r["old"] != r["prio_now"],
+            "Von mir geändert": lambda r: r["changed"], "Markiert": lambda r: r["marked"]}[flt]
+    return [r for r in rs if test(r) and (lec is None or r["lec_nr"] == lec)]
+
+
+def _on_edit(module_id: str, key: str, shown: list[str], to_id: dict[str, str]) -> None:
     from utils import analysis_import
 
-    rows = pv["rows"]
-    deviating = sum(1 for r in rows if not r["matches"] and not r["from_block"])
-    changes = sum(1 for r in rows if r["old"] != r["prio"])
+    data = load_module(module_id)
+    draft = analysis_import.load_draft(data)
+    if not draft:
+        return
+    items = {it["key"]: it for it in draft["pv"]["items"]}
+    for idx, change in ((st.session_state.get(key) or {}).get("edited_rows", {})).items():
+        k = shown[int(idx)]
+        if "Übernehmen" in change:
+            analysis_import.edit(draft, k, take=bool(change["Übernehmen"]))
+        if "Markiert" in change:
+            analysis_import.edit(draft, k, marked=bool(change["Markiert"]))
+        if "Prio" in change and change["Prio"] in BY_PRIO_LABEL:
+            analysis_import.edit(draft, k, prio=BY_PRIO_LABEL[change["Prio"]])
+        if "Block" in change and change["Block"]:
+            analysis_import.edit(draft, k, block=change["Block"])
+        if "Zuordnung" in change:
+            label = change["Zuordnung"]
+            if label == IGNORE_LABEL:
+                analysis_import.edit(draft, k, mt_id=analysis_import.IGNORE, take=False)
+            elif label in to_id:
+                analysis_import.edit(draft, k, mt_id=to_id[label], take=True)
+            elif label == UNASSIGNED:
+                analysis_import.edit(draft, k, mt_id=items[k]["mt_id"])
+        if change.get("Gilt"):
+            target = draft["edits"].get(k, {}).get("mt_id", items[k]["mt_id"])
+            if target and target != analysis_import.IGNORE:
+                analysis_import.set_winner(draft, target, k)
+    analysis_import.save_draft(module_id, draft)
+    _bump(module_id)
+
+
+def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
+    from utils import analysis_import
+
+    pv = draft["pv"]
+    rs = analysis_import.rows(draft, data)
+    by_id, to_id = _mt_labels(cfg, module_id, data)
     with st.container(key="kpis"):
         c = st.columns(5)
-        c[0].metric("Minithemen", len(rows))
-        c[1].metric("Ändern sich", changes)
-        c[2].metric("Name weicht ab", deviating)
-        c[3].metric("Ohne Zeile", sum(1 for r in rows if r["from_block"]))
-        c[4].metric("Nicht gefunden", len(pv["missing"]))
+        c[0].metric("Übernehmen", sum(1 for r in rs if r["take"] and r["wins"]))
+        c[1].metric("Name weicht ab", sum(1 for r in rs if r["status"] == "name"))
+        c[2].metric("Nicht gefunden", sum(1 for r in rs if r["status"] == "missing"))
+        c[3].metric("Ohne Zeile", sum(1 for r in rs if r["status"] == "block"))
+        c[4].metric("Von mir geändert", sum(1 for r in rs if r["changed"]))
     st.caption(f"Analysiert: VL {_ranges(pv['analysed'])}"
                + (f" · ohne Analyse: VL {_ranges(pv['not_analysed'])}" if pv["not_analysed"] else "")
                + f" · {len(pv['blocks'])} Themenblöcke · {len(pv['tasks'])} Übungsaufgaben")
-    flt = st.segmented_control("Zeigen", ["Alle", "Name weicht ab", "Ohne Zeile", "Widersprüchlich", "Ändert sich"],
-                               default="Alle", key=f"aimp_flt_{module_id}") or "Alle"
-
-    def hint(r: dict) -> str:
-        parts = []
-        if r["from_block"]:
-            parts.append("ohne Zeile (Block)")
-        elif not r["matches"]:
-            parts.append("Name weicht ab")
-        if r["conflict"]:
-            parts.append("mehrere Zeilen")
-        if r["own"]:
-            parts.append(f"eigene: {points.PRIO_LABELS[r['own']]}")
-        return " · ".join(parts)
-
-    show = [r for r in rows if flt == "Alle" or (flt == "Name weicht ab" and not r["matches"] and not r["from_block"])
-            or (flt == "Ohne Zeile" and r["from_block"]) or (flt == "Widersprüchlich" and r["conflict"])
-            or (flt == "Ändert sich" and r["old"] != r["prio"])]
-    take_key = f"aimp_take_{module_id}"
-    if take_key not in st.session_state or st.session_state.get(f"{take_key}_ver") != \
-            st.session_state.get(f"aimp_ver_{module_id}"):
-        st.session_state[take_key] = {r["mt"]["id"] for r in rows if analysis_import.default_take(r)}
-        st.session_state[f"{take_key}_ver"] = st.session_state.get(f"aimp_ver_{module_id}")
-    take: set[str] = st.session_state[take_key]
-    df = pd.DataFrame([{"Übernehmen": r["mt"]["id"] in take, "VL": r["lec_nr"], "MT": r["nr"],
-                        "Name in der Analyse": r["analysis_name"], "Name in der App": r["mt"]["title"],
-                        "Hinweis": hint(r), "Bisher": points.PRIO_LABELS.get(r["old"], "–"),
-                        "Neu": points.PRIO_LABELS[r["prio"]], "Block": r["block"]} for r in show])
-    key = (f"aimp_ed_{module_id}_{st.session_state.get(f'aimp_ver_{module_id}', 0)}_{flt}_"
-           f"{st.session_state.get(f'aimp_sel_{module_id}', 0)}")
-    edited = st.data_editor(df, key=key, hide_index=True, width="stretch", height=420,
-                            disabled=[c for c in df.columns if c != "Übernehmen"],
-                            column_config={"VL": st.column_config.NumberColumn(width="small"),
-                                           "MT": st.column_config.TextColumn(width="small"),
-                                           "Übernehmen": st.column_config.CheckboxColumn(width="small")})
-    for r, flag in zip(show, edited["Übernehmen"].tolist() if len(show) else []):
-        (take.add if flag else take.discard)(r["mt"]["id"])
-    c1, c2, c3 = st.columns(3)
-    if c1.button("Alle angezeigten auswählen", key=f"aimp_all_{module_id}", width="stretch"):
-        take.update(r["mt"]["id"] for r in show)
-        st.session_state[f"aimp_sel_{module_id}"] = st.session_state.get(f"aimp_sel_{module_id}", 0) + 1
-        st.rerun()
-    if c2.button("Keine angezeigten", key=f"aimp_none_{module_id}", width="stretch"):
-        take.difference_update(r["mt"]["id"] for r in show)
-        st.session_state[f"aimp_sel_{module_id}"] = st.session_state.get(f"aimp_sel_{module_id}", 0) + 1
-        st.rerun()
-    if c3.button(f"Übernehmen ({len(take)})", key=f"aimp_apply_{module_id}", type="primary", width="stretch",
-                 disabled=not take):
-        n = analysis_import.apply(module_id, pv, set(take))
-        st.session_state.pop(f"aimp_pv_{module_id}", None)
+    f1, f2 = st.columns([3, 1])
+    flt = f1.segmented_control("Zeigen", FILTERS, default="Alle", key=f"aimp_flt_{module_id}") or "Alle"
+    lecs = sorted({r["lec_nr"] for r in rs})
+    lec = f2.selectbox("Vorlesung", [None] + lecs, key=f"aimp_lec_{module_id}",
+                       format_func=lambda x: "Alle" if x is None else f"VL {x}")
+    show = _visible(rs, flt, lec)
+    blocks = analysis_import.block_names(data, draft)
+    options = [UNASSIGNED, IGNORE_LABEL] + list(by_id.values())
+    df = pd.DataFrame([{"Übernehmen": r["take"], "Markiert": r["marked"], "VL": r["lec_nr"], "MT": r["nr"],
+                        "Name in der Analyse": r["analysis_name"],
+                        "Zuordnung": IGNORE_LABEL if r["ignored"] else by_id.get(r["mt_now"], UNASSIGNED),
+                        "Prio": points.PRIO_LABELS[r["prio_now"]], "Block": r["block_now"] or None,
+                        "Gilt": r["wins"] if r["conflict"] else None, "Bisher": points.PRIO_LABELS.get(r["old"], "–"),
+                        "Hinweis": _hint(r)} for r in show])
+    key = f"aimp_ed_{module_id}_{st.session_state.get(f'aimp_ver_{module_id}', 0)}_{flt}_{lec}"
+    if len(show):
+        st.data_editor(df, key=key, hide_index=True, width="stretch", height=460,
+                       disabled=["VL", "MT", "Name in der Analyse", "Bisher", "Hinweis"],
+                       on_change=_on_edit, args=(module_id, key, [r["key"] for r in show], to_id),
+                       column_config={
+                           "Übernehmen": st.column_config.CheckboxColumn(width="small"),
+                           "Markiert": st.column_config.CheckboxColumn(width="small"),
+                           "VL": st.column_config.NumberColumn(width="small"),
+                           "MT": st.column_config.TextColumn(width="small"),
+                           "Zuordnung": st.column_config.SelectboxColumn(options=options, width="large"),
+                           "Prio": st.column_config.SelectboxColumn(options=PRIO_CHOICES, required=True),
+                           "Block": st.column_config.SelectboxColumn(options=blocks),
+                           "Gilt": st.column_config.CheckboxColumn(width="small")})
+    _selection_buttons(module_id, draft, rs, show)
+    _bulk_prio(module_id, draft, rs)
+    _assign_panel(cfg, module_id, data, draft, show, by_id)
+    c1, c2 = st.columns(2)
+    n = sum(1 for r in rs if r["take"] and r["wins"])
+    if c1.button(f"Übernehmen ({n})", key=f"aimp_apply_{module_id}", type="primary", width="stretch",
+                 disabled=not n):
+        n = analysis_import.apply(module_id, draft)
         st.session_state[f"focus_msg_{module_id}"] = ("success", f"Analyse übernommen: {n} Minithemen.")
         st.session_state[f"prio_ver_{module_id}"] = st.session_state.get(f"prio_ver_{module_id}", 0) + 1
         st.rerun()
+    with c2.popover("Verwerfen", icon=":material/delete:", width="stretch"):
+        if st.button("Vorschau und Änderungen verwerfen", key=f"aimp_drop_{module_id}", type="primary"):
+            analysis_import.save_draft(module_id, None)
+            st.rerun()
     if pv["unreadable"]:
         with st.expander(f"Nicht lesbare Zeilen ({len(pv['unreadable'])})"):
             st.code("\n".join(pv["unreadable"]), language=None)
-    if pv["missing"]:
-        with st.expander(f"Ohne passendes Minithema ({len(pv['missing'])})"):
-            st.code("\n".join(pv["missing"]), language=None)
+
+
+def _selection_buttons(module_id: str, draft: dict, rs: list[dict], show: list[dict]) -> None:
+    from utils import analysis_import
+
+    def set_take(targets: list[dict], value: bool) -> None:
+        for r in targets:
+            if r["mt_now"]:
+                analysis_import.edit(draft, r["key"], take=value)
+        analysis_import.save_draft(module_id, draft)
+        _bump(module_id)
+
+    c = st.columns(4)
+    if c[0].button("Alle auswählen", key=f"aimp_all_{module_id}", width="stretch"):
+        set_take(rs, True)
+        st.rerun()
+    if c[1].button("Alle abwählen", key=f"aimp_none_{module_id}", width="stretch"):
+        set_take(rs, False)
+        st.rerun()
+    if c[2].button("Alle sichtbaren auswählen", key=f"aimp_vis_{module_id}", width="stretch"):
+        set_take(show, True)
+        st.rerun()
+    if c[3].button("Sichtbare abwählen", key=f"aimp_visno_{module_id}", width="stretch"):
+        set_take(show, False)
+        st.rerun()
+
+
+def _bulk_prio(module_id: str, draft: dict, rs: list[dict]) -> None:
+    from utils import analysis_import
+
+    marked = [r for r in rs if r["marked"]]
+    c1, c2, c3 = st.columns([2, 2, 2], vertical_alignment="bottom")
+    prio = c1.selectbox(f"Priorität für markierte Zeilen ({len(marked)})", PRIO_CHOICES,
+                        key=f"aimp_bulkp_{module_id}")
+    if c2.button("Zuweisen", key=f"aimp_bulk_{module_id}", width="stretch", disabled=not marked):
+        for r in marked:
+            analysis_import.edit(draft, r["key"], prio=BY_PRIO_LABEL[prio])
+        analysis_import.save_draft(module_id, draft)
+        _bump(module_id)
+        st.rerun()
+    if c3.button("Markierung aufheben", key=f"aimp_unmark_{module_id}", width="stretch", disabled=not marked):
+        for r in marked:
+            analysis_import.edit(draft, r["key"], marked=False)
+        analysis_import.save_draft(module_id, draft)
+        _bump(module_id)
+        st.rerun()
+
+
+def _assign_panel(cfg: dict, module_id: str, data: dict, draft: dict, show: list[dict],
+                  by_id: dict[str, str]) -> None:
+    """Zuordnung mit Suche, gefiltert nach Vorlesung (für „Name weicht ab“, „Nicht gefunden“, „Ohne Zeile“)."""
+    from utils import analysis_import, sessions
+
+    if not show:
+        return
+    with st.expander("Zuordnung ändern", icon=":material/link:"):
+        labels = {r["key"]: f"V{r['lec_nr']} MT {r['nr']} · {r['analysis_name'] or by_id.get(r['mt_id'], '')}"
+                  for r in show}
+        key = st.selectbox("Zeile", list(labels), format_func=labels.get, key=f"aimp_row_{module_id}")
+        row = next(r for r in show if r["key"] == key)
+        lecs = {lec["nr"]: lec for lec in sessions.lectures(cfg, module_id, data) if topics.minitopics(
+            data, lec["id"], include_excluded=True)}
+        nrs = sorted(lecs)
+        lec_nr = st.selectbox("Vorlesung", nrs, index=nrs.index(row["lec_nr"]) if row["lec_nr"] in nrs else 0,
+                              format_func=lambda n: f"VL {n}", key=f"aimp_alec_{module_id}_{key}")
+        mts = sorted(topics.minitopics(data, lecs[lec_nr]["id"], include_excluded=True),
+                     key=lambda m: topics._nr_key(m.get("nr"))) if lecs else []
+        choice = st.selectbox("Minithema", [IGNORE_LABEL] + [m["id"] for m in mts], key=f"aimp_amt_{module_id}_{key}",
+                              format_func=lambda i: i if i == IGNORE_LABEL else by_id.get(i, i),
+                              index=1 + [m["id"] for m in mts].index(row["mt_now"])
+                              if row["mt_now"] in [m["id"] for m in mts] else 0)
+        if st.button("Zuordnen", key=f"aimp_assign_{module_id}", type="primary"):
+            if choice == IGNORE_LABEL:
+                analysis_import.edit(draft, key, mt_id=analysis_import.IGNORE, take=False)
+            else:
+                analysis_import.edit(draft, key, mt_id=choice, take=True)
+            analysis_import.save_draft(module_id, draft)
+            _bump(module_id)
+            st.rerun()

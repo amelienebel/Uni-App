@@ -168,7 +168,7 @@ def parse_freq(cell: str) -> tuple[int, int] | None:
 
 
 # ---------------------------------------------------------------------------
-# Vorschau
+# Vorschau (eine Zeile je Analyse-Verweis) und bearbeitbarer Entwurf
 # ---------------------------------------------------------------------------
 
 def _lectures(cfg: dict, module_id: str, data: dict) -> dict[int, dict]:
@@ -178,13 +178,15 @@ def _lectures(cfg: dict, module_id: str, data: dict) -> dict[int, dict]:
 
 
 def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[str]]]) -> dict:
-    """Alles durchrechnen, nichts speichern.
-    rows: je Minithema {mt, lec_nr, nr, prio, old, own, block, teilthema, beleg, analysis_name, matches, source_row,
-    conflict, from_block}. Dazu unreadable (wörtlich), missing (Zeilen ohne passendes Minithema), blocks, tasks."""
+    """Alles durchrechnen, nichts übernehmen. Ergebnis ist reines JSON (kann als Entwurf gespeichert werden).
+    items: je Verweis einer Analysezeile {key, lec_nr, nr, analysis_name, prio, block, teilthema, beleg, row, mt_id,
+    status}: status ok (Name passt) / name (Name weicht ab) / missing (kein Minithema mit der Nummer) / block
+    (Minithema ohne eigene Zeile: häufigste Priorität des Blocks der nächstgelegenen Zeile)."""
+    from utils.storage import now_iso
+
     lecs = _lectures(cfg, module_id, data)
     numbered = {nr: topics.by_nr(data, lec["id"]) for nr, lec in lecs.items()}
-    hits: dict[str, list[dict]] = {}
-    unreadable, missing = [], []
+    items, unreadable = [], []
     for i, row in enumerate(tables.get("mts", []), start=1):
         cells = row + [""] * (7 - len(row))
         lec = lecture_nr(cells[0])
@@ -195,40 +197,28 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
             continue
         for ref_lec, nr in refs:
             mt = numbered.get(ref_lec, {}).get(nr)
-            if not mt:
-                missing.append(f"V{ref_lec} MT {nr} ({cells[2]})")
-                continue
-            hits.setdefault(mt["id"], []).append({"mt": mt, "lec_nr": ref_lec, "nr": nr, "prio": prio,
-                                                  "block": cells[3].strip(), "teilthema": cells[4].strip(),
-                                                  "beleg": cells[6].strip(), "analysis_name": cells[2].strip(),
-                                                  "source_row": i})
-    rows = []
-    for mt_id, found in hits.items():
-        best = min(found, key=lambda h: points.PRIOS.index(h["prio"]))  # mehrere Zeilen: die höhere Priorität
-        e = points.prio_entry(data, mt_id)
-        rows.append({**best, "old": e.get("analysis"), "own": e.get("own"),
-                     "matches": name_matches(best["analysis_name"], best["mt"]["title"]),
-                     "conflict": len({h["prio"] for h in found}) > 1, "from_block": False,
-                     "analysis_name": " / ".join(dict.fromkeys(h["analysis_name"] for h in found))})
-    # Minithemen ohne eigene Zeile: Block der nächstgelegenen Zeile derselben Vorlesung, häufigste Priorität des Blocks
+            status = "missing" if not mt else "ok" if name_matches(cells[2], mt["title"]) else "name"
+            items.append({"key": f"r{i}:{ref_lec}:{nr}", "lec_nr": ref_lec, "nr": nr, "prio": prio,
+                          "analysis_name": cells[2].strip(), "block": cells[3].strip(), "teilthema": cells[4].strip(),
+                          "beleg": cells[6].strip(), "row": i, "mt_id": mt["id"] if mt else None, "status": status})
+    found = [it for it in items if it["mt_id"]]
+    hit_ids = {it["mt_id"] for it in found}
     block_prios: dict[str, Counter] = {}
-    for r in rows:
-        block_prios.setdefault(r["block"], Counter())[r["prio"]] += 1
-    analysed = {r["lec_nr"] for r in rows}
-    for lec_nr in sorted(analysed):
-        lec_rows = [r for r in rows if r["lec_nr"] == lec_nr]
+    for it in found:
+        block_prios.setdefault(it["block"], Counter())[it["prio"]] += 1
+    analysed = sorted({it["lec_nr"] for it in found})
+    for lec_nr in analysed:
+        lec_items = [it for it in found if it["lec_nr"] == lec_nr]
         for nr, mt in numbered.get(lec_nr, {}).items():
-            if mt["id"] in hits or mt.get("excluded"):
+            if mt["id"] in hit_ids or mt.get("excluded"):
                 continue
-            near = min(lec_rows, key=lambda r: abs(topics._nr_key(r["nr"])[0] - topics._nr_key(nr)[0]))
+            near = min(lec_items, key=lambda it: abs(topics._nr_key(it["nr"])[0] - topics._nr_key(nr)[0]))
             counts = block_prios.get(near["block"]) or Counter({"2": 1})
             prio = sorted(counts.items(), key=lambda kv: (-kv[1], points.PRIOS.index(kv[0])))[0][0]
-            e = points.prio_entry(data, mt["id"])
-            rows.append({"mt": mt, "lec_nr": lec_nr, "nr": nr, "prio": prio, "block": near["block"],
-                         "teilthema": "", "beleg": "", "analysis_name": "", "source_row": None,
-                         "old": e.get("analysis"), "own": e.get("own"), "matches": False, "conflict": False,
-                         "from_block": True})
-    rows.sort(key=lambda r: (r["lec_nr"], topics._nr_key(r["nr"])))
+            items.append({"key": f"b:{mt['id']}", "lec_nr": lec_nr, "nr": nr, "prio": prio, "analysis_name": "",
+                          "block": near["block"], "teilthema": "", "beleg": "", "row": None, "mt_id": mt["id"],
+                          "status": "block"})
+    items.sort(key=lambda it: (it["lec_nr"], topics._nr_key(it["nr"]), it["row"] or 0))
     blocks = {}
     for row in tables.get("blocks", []):
         cells = row + [""] * (4 - len(row))
@@ -246,18 +236,85 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
                       "naehe": cells[3].strip(), "empfehlung": cells[4].strip(), "grund": cells[5].strip(),
                       "beleg": cells[6].strip()})
     not_analysed = sorted(nr for nr, lec in lecs.items() if nr not in analysed and topics.minitopics(data, lec["id"]))
-    return {"rows": rows, "unreadable": unreadable, "missing": missing, "blocks": blocks, "tasks": tasks,
-            "analysed": sorted(analysed), "not_analysed": not_analysed}
+    return {"items": items, "unreadable": unreadable, "blocks": blocks, "tasks": tasks, "analysed": analysed,
+            "not_analysed": not_analysed, "created_at": now_iso()}
 
 
-def default_take(row: dict) -> bool:
-    """Vorausgewählt nur Zeilen mit passendem Namen (Abweichungen und Block-Ableitungen erst nach Prüfung)."""
-    return bool(row["matches"]) and not row["from_block"]
+def default_take(item: dict) -> bool:
+    """Vorausgewählt nur Zeilen mit passendem Namen (Abweichungen, fehlende und Block-Ableitungen erst nach Prüfung)."""
+    return item["status"] == "ok"
 
 
-def apply(module_id: str, pv: dict, take_ids: set[str], with_blocks: bool = True) -> int:
-    """Analyse-Priorität der ausgewählten Minithemen übernehmen (eigene Priorität bleibt), Blöcke und Aufgaben
-    speichern. Vorher ein Backup. Gibt die Zahl übernommener Minithemen zurück."""
+IGNORE = "ignore"
+
+
+def new_draft(pv: dict) -> dict:
+    return {"pv": pv, "edits": {}, "winners": {}}
+
+
+def rows(draft: dict, data: dict) -> list[dict]:
+    """Zeilen mit allen Änderungen der Nutzerin: take, prio, mt_id, block, marked, ignored, changed (von ihr
+    geändert), prio_changed, conflict (mehrere übernommene Zeilen für dasselbe Minithema), wins (diese Zeile gilt),
+    old (bisherige Analyse-Priorität), own (eigene Priorität des Ziel-Minithemas)."""
+    out = []
+    for it in draft["pv"]["items"]:
+        e = draft["edits"].get(it["key"], {})
+        mt_id = e.get("mt_id", it["mt_id"])
+        ignored = mt_id == IGNORE
+        prio = e.get("prio", it["prio"])
+        block = e.get("block", it["block"])
+        take = bool(e.get("take", default_take(it))) and not ignored and bool(mt_id)
+        target = None if ignored else mt_id
+        pe = points.prio_entry(data, target) if target else {}
+        out.append({**it, "take": take, "prio_now": prio, "mt_now": target, "block_now": block, "ignored": ignored,
+                    "marked": bool(e.get("marked")), "prio_changed": prio != it["prio"],
+                    "changed": prio != it["prio"] or mt_id != it["mt_id"] or block != it["block"],
+                    "old": pe.get("analysis"), "own": pe.get("own"), "conflict": False, "wins": take})
+    groups: dict[str, list[dict]] = {}
+    for r in out:
+        if r["take"]:
+            groups.setdefault(r["mt_now"], []).append(r)
+    for mt_id, group in groups.items():
+        if len(group) < 2:
+            continue
+        chosen = draft["winners"].get(mt_id)
+        if chosen not in {r["key"] for r in group}:  # Voreinstellung: die höhere Priorität
+            chosen = min(group, key=lambda r: points.PRIOS.index(r["prio_now"]))["key"]
+        for r in group:
+            r["conflict"] = True
+            r["wins"] = r["key"] == chosen
+    return out
+
+
+def edit(draft: dict, key: str, **values) -> None:
+    draft["edits"].setdefault(key, {}).update(values)
+
+
+def set_winner(draft: dict, mt_id: str, key: str) -> None:
+    draft["winners"][mt_id] = key
+
+
+def load_draft(data: dict) -> dict | None:
+    return data.get("analysis_draft")
+
+
+def save_draft(module_id: str, draft: dict | None) -> None:
+    """Zwischenspeicher der Vorschau (gilt nirgends, bis „Übernehmen“) – bleibt beim Verlassen der Seite erhalten."""
+    from utils.storage import load_module, now_iso, save_module
+
+    data = load_module(module_id)
+    if draft is None:
+        data.pop("analysis_draft", None)
+    else:
+        draft["updated_at"] = now_iso()
+        data["analysis_draft"] = draft
+    save_module(module_id)
+
+
+def apply(module_id: str, draft: dict, with_blocks: bool = True) -> int:
+    """Übernehmen: je Minithema die geltende Zeile. Analyse-Priorität = Wert aus der Analyse; hat die Nutzerin die
+    Priorität in der Vorschau geändert, wird ihr Wert ihre eigene Priorität (ein späterer Import ändert sie nie).
+    Vorher ein Backup; danach ist der Entwurf weg. Gibt die Zahl übernommener Minithemen zurück."""
     from datetime import datetime
 
     from utils import migration
@@ -269,21 +326,31 @@ def apply(module_id: str, pv: dict, take_ids: set[str], with_blocks: bool = True
     store = data.setdefault("priority", {})
     stamp = now_iso()
     n = 0
-    for r in pv["rows"]:
-        if r["mt"]["id"] not in take_ids:
+    for r in rows(draft, data):
+        if not (r["take"] and r["wins"]):
             continue
-        entry = store.setdefault(r["mt"]["id"], {})
-        entry.update({"analysis": r["prio"], "source": "analyse", "block": r["block"], "teilthema": r["teilthema"],
-                      "beleg": r["beleg"], "analysis_name": r["analysis_name"], "from_block": r["from_block"],
+        entry = store.setdefault(r["mt_now"], {})
+        entry.update({"analysis": r["prio"], "source": "analyse", "block": r["block_now"], "teilthema": r["teilthema"],
+                      "beleg": r["beleg"], "analysis_name": r["analysis_name"], "from_block": r["status"] == "block",
                       "imported_at": stamp})
+        if r["prio_changed"]:
+            entry.update({"own": r["prio_now"], "own_from_import": stamp})
         n += 1
+    pv = draft["pv"]
     if with_blocks and pv["blocks"]:
         data["blocks"] = pv["blocks"]
     if pv["tasks"]:
         data["analysis_tasks"] = pv["tasks"]
-    data.setdefault("analysis_imports", []).append({"at": stamp, "taken": n, "rows": len(pv["rows"])})
+    data.setdefault("analysis_imports", []).append({"at": stamp, "taken": n, "items": len(pv["items"])})
+    data.pop("analysis_draft", None)
     save_module(module_id)
     return n
+
+
+def block_names(data: dict, draft: dict) -> list[str]:
+    names = list((draft["pv"].get("blocks") or {}).keys()) + list((data.get("blocks") or {}).keys())
+    names += [it["block"] for it in draft["pv"]["items"] if it["block"]]
+    return list(dict.fromkeys(n for n in names if n))
 
 
 # ---------------------------------------------------------------------------

@@ -350,7 +350,9 @@ def test_pages_open_with_new_points():
     tables = {"mts": [["V1", "1", "A", "Thema", "", "Prio 1", ""]], "blocks": [], "tasks": []}
     data["topics"] = {"vl:2026-10-12": {"topics": [{"id": "t", "title": "T", "minitopics": [
         {"id": "a", "title": "A", "nr": "1"}, {"id": "b", "title": "B", "nr": "2"}]}]}}
-    at.session_state["aimp_pv_mathe"] = ai_.preview(load_config(), "mathe", data, tables)
+    draft = ai_.new_draft(ai_.preview(load_config(), "mathe", data, tables))
+    ai_.edit(draft, draft["pv"]["items"][0]["key"], marked=True)
+    data["analysis_draft"] = draft
     at.sidebar.button(key="navmod_mathe").click()
     at.run(timeout=120)
     assert not at.exception, [e.message for e in at.exception]
@@ -432,19 +434,54 @@ def test_analysis_preview_and_apply():
               "blocks": [["Mengen", "15 (WS24 A1)", "neu 3 von 3", ""], ["Vektoren", "", "neu 1 von 3", ""]],
               "tasks": [["2", "A1", "V1 MT 1–2", "hoch", "wiederholen", "", ""]]}
     pv = ai_.preview(cfg, "mathe", data, tables)
-    by = {r["mt"]["id"]: r for r in pv["rows"]}
+    draft = ai_.new_draft(pv)
+    rows = {r["key"]: r for r in ai_.rows(draft, data)}
+    by = {}
+    for r in rows.values():
+        by.setdefault(r["mt_id"], r)
     assert by["m1"]["prio"] == "1" and by["m1"]["own"] == "3" and by["v19"]["prio"] == "2"
-    assert by["m3"]["matches"] is False and not ai_.default_take(by["m3"])        # Name weicht ab → nicht vorausgewählt
-    assert by["m4"]["from_block"] and by["m4"]["prio"] == "1"                     # ohne Zeile: häufigste im Block
-    assert pv["missing"] and pv["unreadable"] == ["kaputt |  |  |  |  |  | "]
-    assert ai_.apply("mathe", pv, {"m1", "m2", "v19", "w1"}) == 4
+    assert by["m3"]["status"] == "name" and not by["m3"]["take"]          # Name weicht ab → nicht vorausgewählt
+    assert by["m4"]["status"] == "block" and by["m4"]["prio"] == "1"      # ohne Zeile: häufigste im Block
+    missing = next(r for r in rows.values() if r["status"] == "missing")
+    assert pv["unreadable"] == ["kaputt |  |  |  |  |  | "]
+    # Bearbeiten: fehlende Zeile dem Minithema m4 zuordnen, Prio von m2 ändern, Block von w1 ändern
+    ai_.edit(draft, missing["key"], mt_id="m4", take=True)
+    m2 = next(r for r in rows.values() if r["mt_id"] == "m2")
+    ai_.edit(draft, m2["key"], prio="streichen")
+    w1 = next(r for r in rows.values() if r["mt_id"] == "w1")
+    ai_.edit(draft, w1["key"], block="Mengen")
+    rs = ai_.rows(draft, data)
+    m4 = [r for r in rs if r["mt_now"] == "m4" and r["take"]]
+    assert len(m4) == 1 and m4[0]["changed"]                              # Block-Zeile m4 ist nicht ausgewählt
+    m3_key = next(r["key"] for r in rs if r["mt_id"] == "m3")
+    ai_.edit(draft, m3_key, mt_id="m4", take=True)                        # zweite Zeile für m4 → doppelt
+    rs = ai_.rows(draft, data)
+    dup = [r for r in rs if r["mt_now"] == "m4" and r["take"]]
+    assert all(r["conflict"] for r in dup) and sum(r["wins"] for r in dup) == 1
+    winner = next(r for r in dup if r["prio"] == "1")                     # höhere Prio ist Voreinstellung
+    assert winner["wins"]
+    ai_.set_winner(draft, "m4", m3_key)
+    assert next(r for r in ai_.rows(draft, data) if r["key"] == m3_key)["wins"]
+    ai_.save_draft("mathe", draft)
+    assert load_module("mathe")["analysis_draft"]["edits"]                # Zwischenspeicher bleibt
+    assert "m2" not in load_module("mathe")["priority"]                   # noch nichts übernommen
+    assert ai_.apply("mathe", draft) == 5
     data = load_module("mathe")
-    assert data["priority"]["m1"] == {**data["priority"]["m1"], "own": "3", "analysis": "1", "source": "analyse"}
-    assert points.priority(data, {"id": "m1"}) == "3"                            # eigene bleibt
-    assert "m3" not in data["priority"] and data["blocks"]["Mengen"]["klausurpunkte"] == 15
+    assert "analysis_draft" not in data
+    assert data["priority"]["m1"]["analysis"] == "1" and points.priority(data, {"id": "m1"}) == "3"   # eigene bleibt
+    assert data["priority"]["m2"]["analysis"] == "1" and data["priority"]["m2"]["own"] == "streichen"
+    assert data["priority"]["m4"]["analysis"] == "2"                      # gewählte Zeile (Potenzmenge, Prio 2)
+    assert data["priority"]["w1"]["block"] == "Mengen"
+    assert data["blocks"]["Mengen"]["klausurpunkte"] == 15
     assert data["analysis_tasks"][0]["refs"] == ["1:1", "1:2"]
     shares = ai_.block_shares(data)
     assert shares["Mengen"] > shares["Vektoren"] > 0
+    # späterer Import: unveränderte Analyse-Prio wird aktualisiert, eigene bleibt
+    tables["mts"][0][5] = "Prio 3"
+    draft = ai_.new_draft(ai_.preview(cfg, "mathe", data, tables))
+    ai_.apply("mathe", draft)
+    data = load_module("mathe")
+    assert data["priority"]["m1"]["analysis"] == "3" and data["priority"]["m2"]["own"] == "streichen"
 
 
 def test_mathe_analysis_docx_if_present():

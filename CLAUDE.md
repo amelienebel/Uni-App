@@ -334,6 +334,14 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   MT, Block, Beleg, „ohne Analyse“/„(Fokus)“/„(Block)“, Analysestand. Auswahl in zwei Stufen nach Klausuranteil der
   Blöcke (`analysis_import.block_shares`, `sessions._by_blocks`). Klausurvorbereitung „Je Themenblock x von y sicher“.
   I&F-Blatt „Tutorium: Q&A“ entfällt (`exercises[].removed`, Nummern der anderen bleiben).
+  Import-Vorschau bearbeitbar (seit 19.12.): eine Zeile je Analyse-Verweis (`preview` → `items` mit status
+  ok/name/missing/block, reines JSON), Entwurf `data["analysis_draft"]` = {pv, edits, winners} (Zwischenspeicher, gilt
+  nirgends bis „Übernehmen“, „Verwerfen“ löscht ihn; `analysis_import.rows/edit/set_winner/save_draft`): je Zeile
+  Übernehmen, Markiert, Zuordnung (alle MT „V2 MT 45 · Titel“ oder „ignorieren“; dazu Aufklapper „Zuordnung ändern“
+  mit Vorlesung + Suche), Prio, Block, „Gilt“ bei doppelten Zeilen (Voreinstellung höhere Prio), Hinweis „von mir
+  geändert“; Filter + Vorlesung; Alle/keine/sichtbare auswählen; Priorität für markierte Zeilen. `apply`: je MT die
+  geltende Zeile, `analysis` = Wert der Analyse, in der Vorschau geänderte Prio → `own` (ein späterer Import ändert sie
+  nie), unveränderte Analyse-Prio wird beim nächsten Import aktualisiert.
   Offen (E3b): Klausurprofil, Teilen, Nacharbeit-/Blatt-Einfügen ohne KI, 2. Durchgang je Aufgabe.
 
 ## Regeln für KI-Inhalte

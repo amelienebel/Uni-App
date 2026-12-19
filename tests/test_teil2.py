@@ -697,3 +697,45 @@ def test_focus_priority_dropped_on_load():
     assert points.priority(data, {"id": "a"}) == "2" and points.without_analysis(data, {"id": "a"})
     assert points.priority(data, {"id": "c"}) == "1"
     assert not storage._drop_focus_priority(data)
+
+
+def test_partial_analysis_import():
+    from utils import analysis_import as ai_
+    from utils.config import load_config
+    from utils.storage import load_module, save_module
+
+    cfg = load_config()
+    data = load_module("mathe")
+    data["topics"] = {
+        "vl:2026-10-12": {"topics": [{"id": "t1", "title": "Mengen", "minitopics": [
+            {"id": "m1", "title": "Mengen", "nr": "1"}, {"id": "m2", "title": "Intervalle", "nr": "2"}]}]},
+        "vl:2026-10-19": {"topics": [{"id": "t2", "title": "Folgen", "minitopics": [
+            {"id": "f1", "title": "Folgen", "nr": "1"}, {"id": "f2", "title": "Reihen", "nr": "2"}]}]}}
+    data["priority"] = {"m1": {"analysis": "1", "source": "analyse"}, "m2": {"analysis": "3", "own": "1"}}
+    data["blocks"] = {"Mengen": {"klausurpunkte": 15, "punkte_text": "15", "haeufigkeit": "neu 3 von 3"}}
+    data["analysis_tasks"] = [{"blatt": "1", "aufgabe": "A1", "refs": ["1:1"], "empfehlung": "wiederholen"}]
+    data["analysis_prose"] = {"text": "Ganze Analyse"}
+    save_module("mathe")
+    tables = {"mts": [["V2", "1", "Folgen", "Folgen", "", "Prio 1", ""]],
+              "blocks": [["Mengen", "20", "neu 3 von 4", ""], ["Folgen", "10", "neu 2 von 4", ""]],
+              "tasks": [["2", "A1", "V2 MT 1", "hoch", "optional", "", ""]], "prose": "Nur V2"}
+    pv = ai_.preview(cfg, "mathe", data, tables)
+    assert pv["contained"] == [2] and pv["analysed"] == [2] and pv["not_analysed"] == [1] and pv["partial"]
+    statuses = {r["mt_id"]: r["status"] for r in pv["items"]}
+    assert statuses == {"f1": "ok", "f2": "block"}               # V1 wird nicht als „ohne Zeile“ markiert
+    changes = {c["name"]: c["kind"] for c in ai_.block_changes(data, pv)}
+    assert changes == {"Mengen": "geändert", "Folgen": "neu"}
+    draft = ai_.new_draft(pv)
+    assert pv["prose_changed"] and not draft["update_profile"]   # Teildatei → Profil nur auf Nachfrage
+    ai_.apply("mathe", draft)
+    data = load_module("mathe")
+    assert data["priority"]["m1"]["analysis"] == "1" and data["priority"]["m2"] == {"analysis": "3", "own": "1"}
+    assert data["priority"]["f1"]["analysis"] == "1"
+    assert data["blocks"]["Mengen"]["klausurpunkte"] == 20 and data["blocks"]["Folgen"]["klausurpunkte"] == 10
+    assert {t["blatt"] for t in data["analysis_tasks"]} == {"1", "2"}  # Blatt 1 bleibt
+    assert data["analysis_prose"]["text"] == "Ganze Analyse"
+    pv2 = ai_.preview(cfg, "mathe", load_module("mathe"), tables)
+    d2 = ai_.new_draft(pv2)
+    d2["update_profile"] = True
+    ai_.apply("mathe", d2)
+    assert load_module("mathe")["analysis_prose"]["text"] == "Nur V2"

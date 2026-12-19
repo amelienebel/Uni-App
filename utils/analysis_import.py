@@ -187,6 +187,7 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
     lecs = _lectures(cfg, module_id, data)
     numbered = {nr: topics.by_nr(data, lec["id"]) for nr, lec in lecs.items()}
     items, unreadable = [], []
+    contained: set[int] = set()  # Vorlesungen, die die Datei enthält (Spalte V) – nur sie werden vervollständigt
     for i, row in enumerate(tables.get("mts", []), start=1):
         cells = row + [""] * (7 - len(row))
         lec = lecture_nr(cells[0])
@@ -195,6 +196,7 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
         if lec is None or prio is None or not refs:
             unreadable.append(" | ".join(row))
             continue
+        contained.add(lec)
         for ref_lec, nr in refs:
             mt = numbered.get(ref_lec, {}).get(nr)
             status = "missing" if not mt else "ok" if name_matches(cells[2], mt["title"]) else "name"
@@ -207,7 +209,7 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
     for it in found:
         block_prios.setdefault(it["block"], Counter())[it["prio"]] += 1
     analysed = sorted({it["lec_nr"] for it in found})
-    for lec_nr in analysed:
+    for lec_nr in sorted(contained & set(analysed)):  # „ohne Zeile“ nur in Vorlesungen der Datei
         lec_items = [it for it in found if it["lec_nr"] == lec_nr]
         for nr, mt in numbered.get(lec_nr, {}).items():
             if mt["id"] in hit_ids or mt.get("excluded"):
@@ -235,9 +237,14 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
                       "refs": [f"{lec}:{nr}" for lec, nr in mt_refs(cells[2], None)],
                       "naehe": cells[3].strip(), "empfehlung": cells[4].strip(), "grund": cells[5].strip(),
                       "beleg": cells[6].strip()})
-    not_analysed = sorted(nr for nr, lec in lecs.items() if nr not in analysed and topics.minitopics(data, lec["id"]))
-    return {"items": items, "unreadable": unreadable, "blocks": blocks, "tasks": tasks, "analysed": analysed,
-            "not_analysed": not_analysed, "created_at": now_iso(), "prose": tables.get("prose") or ""}
+    in_file = sorted(contained | set(analysed))
+    not_analysed = sorted(nr for nr, lec in lecs.items() if nr not in in_file and topics.minitopics(data, lec["id"]))
+    prose = tables.get("prose") or ""
+    old_prose = ((data.get("analysis_prose") or {}).get("text") or "").strip()
+    return {"items": items, "unreadable": unreadable, "blocks": blocks, "tasks": tasks, "analysed": in_file,
+            "contained": sorted(contained), "not_analysed": not_analysed, "created_at": now_iso(), "prose": prose,
+            "prose_changed": bool(prose.strip()) and prose.strip() != old_prose,
+            "partial": bool(not_analysed)}
 
 
 def default_take(item: dict) -> bool:
@@ -249,7 +256,31 @@ IGNORE = "ignore"
 
 
 def new_draft(pv: dict) -> dict:
-    return {"pv": pv, "edits": {}, "winners": {}}
+    """Klausurprofil: bei einer vollständigen Datei mit neuem Fließtext vorausgewählt, bei einer Teildatei nicht
+    (die Vorschau fragt)."""
+    return {"pv": pv, "edits": {}, "winners": {},
+            "update_profile": bool(pv.get("prose_changed")) and not pv.get("partial")}
+
+
+BLOCK_FIELDS = ("klausurpunkte", "punkte_text", "haeufigkeit", "freq")
+
+
+def block_changes(data: dict, pv: dict) -> list[dict]:
+    """Je Block der Datei: {name, kind: neu/geändert/gleich, old, new} (Klausurpunkte und Häufigkeit)."""
+    old = data.get("blocks") or {}
+    out = []
+    for name, b in (pv.get("blocks") or {}).items():
+        if name not in old:
+            out.append({"name": name, "kind": "neu", "old": None, "new": b})
+        elif any(old[name].get(f) != b.get(f) for f in ("punkte_text", "haeufigkeit")):
+            out.append({"name": name, "kind": "geändert", "old": old[name], "new": b})
+        else:
+            out.append({"name": name, "kind": "gleich", "old": old[name], "new": b})
+    return out
+
+
+def sheets_in(pv: dict) -> list[str]:
+    return list(dict.fromkeys(t["blatt"] for t in pv.get("tasks") or []))
 
 
 def rows(draft: dict, data: dict) -> list[dict]:
@@ -344,11 +375,18 @@ def apply(module_id: str, draft: dict, with_blocks: bool = True) -> int:
             entry.update({"own": r["prio_now"], "own_from_import": stamp})
         n += 1
     pv = draft["pv"]
-    if with_blocks and pv["blocks"]:
-        data["blocks"] = pv["blocks"]
-    if pv["tasks"]:
-        data["analysis_tasks"] = pv["tasks"]
-    if (pv.get("prose") or "").strip():  # Fließtext der Word-Datei → Klausurprofil (question_bank.exam_profile)
+    if with_blocks and pv["blocks"]:  # neue Blöcke ergänzen, bestehende: Klausurpunkte/Häufigkeit aus der Datei
+        blocks = data.setdefault("blocks", {})
+        for name, b in pv["blocks"].items():
+            cur = blocks.setdefault(name, {})
+            cur.update({f: b.get(f) for f in BLOCK_FIELDS})
+            if b.get("teilthemen") or "teilthemen" not in cur:
+                cur["teilthemen"] = b.get("teilthemen", "")
+    if pv["tasks"]:  # nur Blätter aus der Datei ersetzen; eigene Wahl im 2. Durchgang steht woanders und bleibt
+        sheets = set(sheets_in(pv))
+        data["analysis_tasks"] = [t for t in data.get("analysis_tasks") or [] if t.get("blatt") not in sheets] \
+            + pv["tasks"]
+    if draft.get("update_profile") and (pv.get("prose") or "").strip():  # Fließtext → Klausurprofil
         data["analysis_prose"] = {"text": pv["prose"], "updated_at": stamp}
     data.setdefault("analysis_imports", []).append({"at": stamp, "taken": n, "items": len(pv["items"])})
     data.pop("analysis_draft", None)

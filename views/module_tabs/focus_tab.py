@@ -304,19 +304,24 @@ def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
         c[2].metric("Nicht gefunden", sum(1 for r in rs if r["status"] == "missing"))
         c[3].metric("Ohne Zeile", sum(1 for r in rs if r["status"] == "block"))
         c[4].metric("Von mir geändert", sum(1 for r in rs if r["changed"]))
-    st.caption(f"Analysiert: VL {_ranges(pv['analysed'])}"
-               + (f" · ohne Analyse: VL {_ranges(pv['not_analysed'])}" if pv["not_analysed"] else "")
-               + f" · {len(pv['blocks'])} Themenblöcke · {len(pv['tasks'])} Übungsaufgaben")
+    st.markdown(f"**Enthält:** VL {_ranges(pv['analysed']) or '–'}"
+                + (f"  \n**Bleiben unverändert:** VL {_ranges(pv['not_analysed'])}" if pv.get("not_analysed") else "")
+                + f"  \n{len(pv['blocks'])} Themenblöcke · {len(pv['tasks'])} Übungsaufgaben"
+                + (f" (Blätter {', '.join(analysis_import.sheets_in(pv))})" if pv["tasks"] else ""))
+    _block_changes(data, pv)
+    _profile_question(module_id, draft)
     f1, f2 = st.columns([3, 1])
     flt = f1.segmented_control("Zeigen", FILTERS, default="Alle", key=f"aimp_flt_{module_id}") or "Alle"
     lecs = sorted({r["lec_nr"] for r in rs})
     lec = f2.selectbox("Vorlesung", [None] + lecs, key=f"aimp_lec_{module_id}",
                        format_func=lambda x: "Alle" if x is None else f"VL {x}")
     show = _visible(rs, flt, lec)
+    titles = {m["id"]: m["title"] for m in topics.minitopics(data, include_excluded=True)}
     blocks = analysis_import.block_names(data, draft)
     options = [UNASSIGNED, IGNORE_LABEL] + list(by_id.values())
     df = pd.DataFrame([{"Übernehmen": r["take"], "Markiert": r["marked"], "VL": r["lec_nr"], "MT": r["nr"],
                         "Name in der Analyse": r["analysis_name"],
+                        "Name in der App": titles.get(r["mt_now"], "–"),
                         "Zuordnung": IGNORE_LABEL if r["ignored"] else by_id.get(r["mt_now"], UNASSIGNED),
                         "Prio": points.PRIO_LABELS[r["prio_now"]], "Block": r["block_now"] or None,
                         "Gilt": r["wins"] if r["conflict"] else None, "Bisher": points.PRIO_LABELS.get(r["old"], "–"),
@@ -324,7 +329,7 @@ def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
     key = f"aimp_ed_{module_id}_{st.session_state.get(f'aimp_ver_{module_id}', 0)}_{flt}_{lec}"
     if len(show):
         st.data_editor(df, key=key, hide_index=True, width="stretch", height=460,
-                       disabled=["VL", "MT", "Name in der Analyse", "Bisher", "Hinweis"],
+                       disabled=["VL", "MT", "Name in der Analyse", "Name in der App", "Bisher", "Hinweis"],
                        on_change=_on_edit, args=(module_id, key, [r["key"] for r in show], to_id),
                        column_config={
                            "Übernehmen": st.column_config.CheckboxColumn(width="small"),
@@ -353,6 +358,42 @@ def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
     if pv["unreadable"]:
         with st.expander(f"Nicht lesbare Zeilen ({len(pv['unreadable'])})"):
             st.code("\n".join(pv["unreadable"]), language=None)
+
+
+def _block_changes(data: dict, pv: dict) -> None:
+    from utils import analysis_import
+
+    changes = analysis_import.block_changes(data, pv)
+    if not changes:
+        return
+    new = [c for c in changes if c["kind"] == "neu"]
+    changed = [c for c in changes if c["kind"] == "geändert"]
+    with st.expander(f"Themenblöcke: {len(new)} neu · {len(changed)} geändert · "
+                     f"{len(changes) - len(new) - len(changed)} gleich", icon=":material/category:",
+                     expanded=bool(changed)):
+        def fmt(b: dict | None) -> str:
+            return f"{b.get('punkte_text') or '–'} · {b.get('haeufigkeit') or '–'}" if b else "–"
+
+        df = pd.DataFrame([{"Block": c["name"], "Änderung": c["kind"], "Bisher (Punkte · Häufigkeit)": fmt(c["old"]),
+                            "Neu (Punkte · Häufigkeit)": fmt(c["new"])} for c in changes if c["kind"] != "gleich"])
+        if len(df):
+            st.dataframe(df, hide_index=True, width="stretch")
+
+
+def _profile_question(module_id: str, draft: dict) -> None:
+    from utils import analysis_import
+
+    pv = draft["pv"]
+    if not pv.get("prose_changed"):
+        return
+    key = f"aimp_profile_{module_id}"
+    st.session_state[key] = bool(draft.get("update_profile"))
+
+    def toggle() -> None:
+        draft["update_profile"] = bool(st.session_state[key])
+        analysis_import.save_draft(module_id, draft)
+
+    st.checkbox("Klausurprofil mit dem Fließtext dieser Datei aktualisieren", key=key, on_change=toggle)
 
 
 def _selection_buttons(module_id: str, draft: dict, rs: list[dict], show: list[dict]) -> None:

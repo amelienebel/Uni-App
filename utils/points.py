@@ -7,8 +7,9 @@ Punktwert neuer Antworten im Verlauf, `history[].pts`):
 - Nacharbeit/Vorbereiten: sicher +1, wackelig 0, nicht verstanden −1, nicht geschafft keine Wertung.
 - Übungsblatt je Blatt und Durchgang (schwächste Einstufung): gut +1, mittel 0, schlecht −1.
 - Nach jedem Schritt auf 0–12 begrenzt.
-- Verfall (erst ab der Umstellung): Thema auf oder über dem Ziel und 14 Tage (Prio 1: 10 Tage) ohne Frage → −1,
-  wiederholt, solange es auf oder über dem Ziel liegt.
+- Verfall (Korrektur D, rückwirkend): je Frist ohne Frage (Prio 1: 7, Prio 2: 10, Prio 3: 14, Streichen: 21 Tage,
+  einstellbar) −1, nach jeder weiteren Frist erneut, solange das Thema auf oder über dem Ziel liegt. Die Frist zählt
+  ab der letzten Frage (nie gefragt: ab dem ersten Ereignis, z. B. der Nacharbeit).
 
 Priorität je Minithema (`data["priority"][mt] = {own, analysis, source, …}`): eigene > Analyse > Block >
 „ohne Analyse“ = Prio 2. Ziele und Faktoren stehen in den Einstellungen (settings["points"]).
@@ -28,7 +29,7 @@ PRIOS = ("1", "2", "3", "streichen")
 PRIO_LABELS = {"1": "Prio 1", "2": "Prio 2", "3": "Prio 3", "streichen": "Streichen"}
 DEFAULTS = {"targets": {"1": 10, "2": 7, "3": 4, "streichen": 2},
             "factors": {"1": 3.0, "2": 2.0, "3": 1.0, "streichen": 0.5},
-            "min_gap": 0.5, "decay_days": 14, "decay_days_prio1": 10}
+            "min_gap": 0.5, "decay": {"1": 7, "2": 10, "3": 14, "streichen": 21}}
 STATUS_LABELS = {"neu": "neu", "unsicher": "0–1 Punkte", "wird sicher": "unter dem Ziel", "sicher": "Ziel erreicht"}
 # alte Fokus-Stufe → Priorität (Korrektur A: wird nicht mehr als Priorität übernommen, nur noch für alte Tests)
 FOCUS_PRIO = {"altklausur": "1", "blatt": "2", "vorlesung": "3", "raus": "streichen"}
@@ -46,7 +47,13 @@ def config(settings: dict | None = None) -> dict:
     own = settings.get("points") or {}
     return {"targets": {**DEFAULTS["targets"], **(own.get("targets") or {})},
             "factors": {**DEFAULTS["factors"], **(own.get("factors") or {})},
-            **{k: own.get(k, DEFAULTS[k]) for k in ("min_gap", "decay_days", "decay_days_prio1")}}
+            "decay": {**DEFAULTS["decay"], **(own.get("decay") or {})},
+            "min_gap": own.get("min_gap", DEFAULTS["min_gap"])}
+
+
+def decay_days(data: dict, mt: dict, cfg: dict | None = None) -> int:
+    """Frist ohne Frage, nach der ein Punkt verfällt (je Priorität, Einstellungen → Ziele und Faktoren)."""
+    return max(1, int((cfg or config())["decay"][priority(data, mt)]))
 
 
 def active(data: dict) -> bool:
@@ -153,30 +160,27 @@ def points(data: dict, mt: dict, today: date | None = None, cfg: dict | None = N
     """Aktueller Punktestand (0–12). `with_log` liefert zusätzlich die Einzelschritte (für die Vorschau)."""
     cfg = cfg or config()
     today = today or date.today()
-    start = since(data)
     tgt = target(data, mt, cfg)
-    period = int(cfg["decay_days_prio1"] if priority(data, mt) == "1" else cfg["decay_days"])
+    period = decay_days(data, mt, cfg)
     p = START
     log = []
     anchor: date | None = None
 
     def decay(until: date) -> None:
         nonlocal p, anchor
-        if start is None:
+        if anchor is None:
             return
-        a = max(anchor or start, start)
-        while p >= tgt and a + timedelta(days=period) <= until:
-            a += timedelta(days=period)
+        while p >= tgt and anchor + timedelta(days=period) <= until:
+            anchor += timedelta(days=period)
             p = _clamp(p - 1)
-            log.append({"date": a.isoformat(), "kind": "verfall", "delta": -1, "text": "Verfall", "after": p})
-        anchor = a
+            log.append({"date": anchor.isoformat(), "kind": "verfall", "delta": -1, "text": "Verfall", "after": p})
 
     for ev in events(data, mt["id"]):
         d = date.fromisoformat(ev["date"])
         decay(d)
         p = _clamp(p + ev["delta"])
-        if ev["kind"] == "frage":
-            anchor = max(d, start) if start else d
+        if ev["kind"] == "frage" or anchor is None:
+            anchor = d
         log.append({**ev, "after": p})
     decay(today)
     return (p, log) if with_log else p
@@ -188,7 +192,7 @@ def asked(data: dict, mt: dict) -> bool:
     return bool(peek(data, mt["id"]).get("history"))
 
 
-def status(data: dict, mt: dict, cfg: dict | None = None) -> str:
+def status(data: dict, mt: dict, cfg: dict | None = None, today: date | None = None) -> str:
     """neu / unsicher (0–1) / wird sicher (2 bis unter dem Ziel) / sicher (ab dem Ziel)."""
     cfg = cfg or config()
     if mt.get("split_into"):  # geteiltes Original: sicher erst, wenn alle Teile sicher sind
@@ -197,12 +201,12 @@ def status(data: dict, mt: dict, cfg: dict | None = None) -> str:
         parts = split.parts_of(data, mt)
         if parts:
             order = ["neu", "unsicher", "wird sicher", "sicher"]
-            states = [status(data, p, cfg) for p in parts]
+            states = [status(data, p, cfg, today) for p in parts]
             return "sicher" if all(x == "sicher" for x in states) else min(
                 (x for x in states if x != "sicher"), key=order.index)
     if not events(data, mt["id"]):
         return "neu"
-    p = points(data, mt, cfg=cfg)
+    p = points(data, mt, today, cfg=cfg)
     if p >= target(data, mt, cfg):
         return "sicher"
     return "wird sicher" if p >= 2 else "unsicher"
@@ -325,3 +329,34 @@ def restore_backup(backup: str) -> int:
         cloud_sync.notify_changed(dest)
     storage.reload_all()
     return len(files)
+
+
+def overdue(data: dict, mt: dict, today: date | None = None, cfg: dict | None = None) -> int | None:
+    """Tage über der Frist seit der letzten Frage (nie gefragt: seit dem ersten Ereignis); None = nicht überfällig."""
+    from utils.mastery import peek
+
+    cfg = cfg or config()
+    today = today or date.today()
+    hist = [h["date"] for h in peek(data, mt["id"]).get("history") or []]
+    evs = events(data, mt["id"])
+    if not evs:
+        return None
+    last = date.fromisoformat(max(hist) if hist else evs[0]["date"])
+    over = (today - last).days - decay_days(data, mt, cfg)
+    return over if over >= 0 else None
+
+
+def overdue_summary(data: dict, today: date | None = None, cfg: dict | None = None) -> dict[str, dict]:
+    """Je Priorität: {frist, total, overdue, lost} – überfällig (Frist ohne Frage verstrichen) und davon mit Verfall."""
+    from utils import topics
+
+    cfg = cfg or config()
+    out = {p: {"frist": int(cfg["decay"][p]), "total": 0, "overdue": 0, "lost": 0} for p in PRIOS}
+    for mt in topics.minitopics(data):
+        row = out[priority(data, mt)]
+        row["total"] += 1
+        if overdue(data, mt, today, cfg) is not None:
+            row["overdue"] += 1
+            _, log = points(data, mt, today, cfg, with_log=True)
+            row["lost"] += any(e["kind"] == "verfall" for e in log)
+    return out

@@ -140,7 +140,7 @@ def test_moves_carry_data_and_todos_with_backup():
 # ---------------------------------------------------------------------------
 
 CFG = {"targets": {"1": 10, "2": 7, "3": 4, "streichen": 2}, "factors": {"1": 3.0, "2": 2.0, "3": 1.0,
-       "streichen": 0.5}, "min_gap": 0.5, "decay_days": 14, "decay_days_prio1": 10}
+       "streichen": 0.5}, "min_gap": 0.5, "decay": {"1": 7, "2": 10, "3": 14, "streichen": 21}}
 
 
 def _hist(day, correct, self_grade, hints=0, **extra):
@@ -163,12 +163,12 @@ def test_points_table_and_limits():
     assert points.quiz_points(False, "mittel") == -1 and points.quiz_points(False, "schwer") == -2
     assert points.quiz_points("partial", "einfach") == 0
     # Tipp ohne Einfluss
-    assert points.points(_data([_hist("2026-12-01", True, "einfach", hints=2)]), mt, cfg=CFG) == 6
+    assert points.points(_data([_hist("2026-12-01", True, "einfach", hints=2)]), mt, date(2026, 11, 10), cfg=CFG) == 6
     # Obergrenze 12, Untergrenze 0
     many = [_hist(f"2026-11-{d:02d}", True, "einfach") for d in range(1, 6)]
-    assert points.points(_data(many), mt, cfg=CFG) == 12
+    assert points.points(_data(many), mt, date(2026, 11, 10), cfg=CFG) == 12
     low = [_hist(f"2026-11-{d:02d}", False, "schwer") for d in range(1, 4)]
-    assert points.points(_data(low + [_hist("2026-11-09", True, "mittel")]), mt, cfg=CFG) == 2
+    assert points.points(_data(low + [_hist("2026-11-09", True, "mittel")]), mt, date(2026, 11, 10), cfg=CFG) == 2
     assert [points.half(v) for v in (4, 2, -2, -1, 0)] == [2, 1, -1, 0, 0]
 
 
@@ -179,28 +179,35 @@ def test_points_from_tasks_and_status():
     d = _data(nacharbeit={"rating": "sicher", "date": "2026-11-01"},
               exercise_flags=[{"exercise_id": "ex1", "kind": "gut", "date": "2026-11-02"},
                               {"exercise_id": "ex1", "kind": "schlecht", "date": "2026-11-02"},
-                              {"exercise_id": "ex1#2", "kind": "gut", "date": "2026-12-27"}])
+                              {"exercise_id": "ex1#2", "kind": "gut", "date": "2026-11-03"}])
     # Start 2 + sicher 1 + Blatt 1 schwächste (schlecht −1) + 2. Durchgang gut 1 = 3
-    assert points.points(d, mt, cfg=CFG) == 3
+    assert points.points(d, mt, date(2026, 11, 10), cfg=CFG) == 3
     assert points.status({"mastery": {}}, {"id": "x"}, CFG) == "neu"
     d["priority"] = {"a": {"analysis": "3"}}
-    assert points.target(d, mt, CFG) == 4 and points.status(d, mt, CFG) == "wird sicher"
+    assert points.target(d, mt, CFG) == 4 and points.status(d, mt, CFG, date(2026, 11, 10)) == "wird sicher"
     d["priority"]["a"]["own"] = "streichen"
-    assert points.priority(d, mt) == "streichen" and points.status(d, mt, CFG) == "sicher"
+    assert points.priority(d, mt) == "streichen" and points.status(d, mt, CFG, date(2026, 11, 10)) == "sicher"
 
 
-def test_points_decay_only_on_target_after_switch():
+def test_points_decay_per_priority_retroactive():
     from utils import points
 
     mt = {"id": "a"}
-    d = _data([_hist("2026-12-01", True, "einfach"), _hist("2026-12-02", True, "einfach")])  # 10
-    d["points_v2"] = {"active": True, "since": "2026-12-10"}
-    assert points.points(d, mt, today=date(2026, 12, 15), cfg=CFG) == 10
-    assert points.points(d, mt, today=date(2026, 12, 24), cfg=CFG) == 9   # 14 Tage nach der Umstellung
-    assert points.points(d, mt, today=date(2027, 1, 7), cfg=CFG) == 8
-    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 6    # nicht unter das Ziel 7 − 1
-    d.pop("points_v2")
-    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 10  # ohne Umstellung kein Verfall
+    d = _data([_hist("2026-12-01", True, "einfach"), _hist("2026-12-02", True, "einfach")])  # 10, Prio 2
+    d["points_v2"] = {"active": True, "since": "2026-12-20"}
+    assert points.points(d, mt, today=date(2026, 12, 11), cfg=CFG) == 10
+    assert points.points(d, mt, today=date(2026, 12, 12), cfg=CFG) == 9   # 10 Tage nach der letzten Frage, rückwirkend
+    assert points.points(d, mt, today=date(2026, 12, 22), cfg=CFG) == 8   # nach jeder weiteren Frist erneut
+    assert points.points(d, mt, today=date(2027, 3, 1), cfg=CFG) == 6     # nicht unter das Ziel 7 − 1
+    assert points.overdue(d, mt, today=date(2026, 12, 12), cfg=CFG) == 0
+    assert points.overdue(d, mt, today=date(2026, 12, 11), cfg=CFG) is None
+    d["priority"] = {"a": {"own": "1"}}                                    # Prio 1: Ziel 10, Frist 7 Tage
+    assert points.points(d, mt, today=date(2026, 12, 9), cfg=CFG) == 9
+    d["priority"] = {"a": {"own": "streichen"}}                            # Streichen: 21 Tage
+    assert points.points(d, mt, today=date(2026, 12, 22), cfg=CFG) == 10
+    assert points.points(d, mt, today=date(2026, 12, 23), cfg=CFG) == 9
+    summary = points.overdue_summary(d, today=date(2026, 12, 23), cfg=CFG)
+    assert summary["streichen"]["overdue"] == 1 and summary["streichen"]["lost"] == 1
 
 
 def test_weight_min_gap():

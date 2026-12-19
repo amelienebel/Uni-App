@@ -17,20 +17,36 @@ def _config_form() -> None:
     with st.expander("Ziele und Faktoren"):
         with st.form("points_cfg"):
             cols = st.columns(4)
-            targets, factors = {}, {}
+            targets, factors, decay = {}, {}, {}
             for col, p in zip(cols, points.PRIOS):
                 col.markdown(f"**{points.PRIO_LABELS[p]}**")
                 targets[p] = col.number_input("Ziel", 0, points.MAX, int(cfg["targets"][p]), key=f"pt_t_{p}")
                 factors[p] = col.number_input("Faktor", 0.0, 10.0, float(cfg["factors"][p]), 0.5, key=f"pt_f_{p}")
-            c1, c2, c3 = st.columns(3)
-            gap = c1.number_input("Mindestlücke bei erreichtem Ziel", 0.0, 5.0, float(cfg["min_gap"]), 0.5)
-            decay = c2.number_input("Verfall nach Tagen", 1, 60, int(cfg["decay_days"]))
-            decay1 = c3.number_input("Verfall Prio 1 nach Tagen", 1, 60, int(cfg["decay_days_prio1"]))
+                decay[p] = col.number_input("Verfall nach Tagen", 1, 90, int(cfg["decay"][p]), key=f"pt_d_{p}")
+            gap = st.number_input("Mindestlücke bei erreichtem Ziel", 0.0, 5.0, float(cfg["min_gap"]), 0.5)
             if st.form_submit_button("Speichern", type="primary"):
                 settings["points"] = {"targets": targets, "factors": factors, "min_gap": gap,
-                                      "decay_days": int(decay), "decay_days_prio1": int(decay1)}
+                                      "decay": {k: int(v) for k, v in decay.items()}}
                 save_settings(settings)
                 st.rerun()
+
+
+def _overdue(datas: dict, modules: list[dict]) -> None:
+    """Wie viele Minithemen gerade über der Verfallsfrist liegen (je Priorität), um die Fristen zu prüfen."""
+    cfg = points.config()
+    rows = []
+    for m in modules:
+        data = datas[m["id"]]
+        if not points.active(data):
+            continue
+        summary = points.overdue_summary(data, cfg=cfg)
+        rows.append({"Modul": m["short"], **{f"{points.PRIO_LABELS[p]} ({summary[p]['frist']} T.)":
+                                             f"{summary[p]['overdue']} / {summary[p]['total']}"
+                                             + (f" · {summary[p]['lost']} Verfall" if summary[p]["lost"] else "")
+                                             for p in points.PRIOS}})
+    if rows:
+        st.markdown("**Überfällig (Frist ohne Frage verstrichen)**")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
 
 
 def _module_preview(module: dict, data: dict) -> None:
@@ -85,6 +101,7 @@ def render(cfg: dict) -> None:
                 st.session_state["pts_msg"] = (("success", f"{n} Moduldateien wiederhergestellt.") if n else
                                                ("error", "Backup nicht gefunden."))
                 st.rerun()
+        _overdue(datas, modules)
     for module in modules:
         with st.expander(module["name"], expanded=False):
             _module_preview(module, datas[module["id"]])

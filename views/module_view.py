@@ -6,7 +6,7 @@ from datetime import date
 
 import streamlit as st
 
-from utils import planner, units
+from utils import mastery, planner, units
 from utils.config import get_module
 from utils.storage import (days_until_exam, get_exam_date, load_module)
 from views.common import MODULE_TABS, micon
@@ -27,7 +27,7 @@ def _stats(module: dict, data: dict) -> None:
         with st.container(key=f"kpis_{module_id}"):
             c1, c2, c3 = st.columns(3)
             c1.metric("Abgedeckt", f"{stats['asked']}/{stats['total']}", help="Minithemen, die schon abgefragt wurden")
-            c2.metric("Sicher", stats["counts"]["sicher"])
+            c2.metric(mastery.sure_word(data, True), stats["counts"]["sicher"])
             c3.metric("Klausur", f"{days} Tage" if days is not None and days >= 0 else "–")
         progress.render_status(data)
         return

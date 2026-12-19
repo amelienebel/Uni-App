@@ -23,7 +23,7 @@ def _config_form() -> None:
                 targets[p] = col.number_input("Ziel", 0, points.MAX, int(cfg["targets"][p]), key=f"pt_t_{p}")
                 factors[p] = col.number_input("Faktor", 0.0, 10.0, float(cfg["factors"][p]), 0.5, key=f"pt_f_{p}")
             c1, c2, c3 = st.columns(3)
-            gap = c1.number_input("Mindestlücke sicherer Themen", 0.0, 5.0, float(cfg["min_gap"]), 0.5)
+            gap = c1.number_input("Mindestlücke bei erreichtem Ziel", 0.0, 5.0, float(cfg["min_gap"]), 0.5)
             decay = c2.number_input("Verfall nach Tagen", 1, 60, int(cfg["decay_days"]))
             decay1 = c3.number_input("Verfall Prio 1 nach Tagen", 1, 60, int(cfg["decay_days_prio1"]))
             if st.form_submit_button("Speichern", type="primary"):
@@ -40,7 +40,7 @@ def _module_preview(module: dict, data: dict) -> None:
         return
     c = st.columns(4)
     c[0].metric("Minithemen", pv["count"])
-    c[1].metric("Sicher bisher / neu", f"{pv['old_sure']} / {pv['new_sure']}")
+    c[1].metric("Sicher bisher / Ziel erreicht neu", f"{pv['old_sure']} / {pv['new_sure']}")
     c[2].metric("Ø Punkte bisher (0–3)", pv["old_avg"])
     c[3].metric("Ø Punkte neu (0–12)", pv["new_avg"])
     st.caption("Verteilung neu: " + " · ".join(f"{k}: {v}" for k, v in pv["bands"].items()))

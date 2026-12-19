@@ -333,6 +333,18 @@ def _apply_lecture_moves(module_id: str, data: dict) -> bool:
     return changed
 
 
+def _drop_focus_priority(data: dict) -> bool:
+    """Teil 2, Korrektur A: Die vorläufige Priorität aus dem alten Fokus gilt nicht mehr (ohne Analyse = Prio 2).
+    Der alte Wert bleibt als `fokus_prio` im Eintrag stehen; eigene und Analyse-Prioritäten bleiben unverändert."""
+    changed = False
+    for entry in (data.get("priority") or {}).values():
+        if entry.get("source") == "fokus":
+            entry["fokus_prio"] = entry.pop("analysis", None)
+            entry.pop("source")
+            changed = True
+    return changed
+
+
 def _freeze_mt_numbers(module_id: str, data: dict) -> bool:
     """Teil 2: feste MT-Nummern. Beim allerersten Vergeben vorher ein Backup."""
     from utils import topics
@@ -369,6 +381,7 @@ def load_module(module_id: str) -> dict:
         migrated = _apply_syllabus_update(data, module_cfg, default)
         migrated = _apply_lecture_moves(module_id, data) or migrated
         migrated = _freeze_mt_numbers(module_id, data) or migrated
+        migrated = _drop_focus_priority(data) or migrated
         # Neue Blatt-Zuordnung aus config.json: von Hand gesetzte Kapitel der Übungen einmalig verwerfen
         ex_version = int(module_cfg.get("exercise_chapters_version", 0))
         if ex_version > int(data.get("exercise_chapters_version", 0)):

@@ -207,10 +207,11 @@ def module_stats(data: dict, lec_ids: set[str] | None = None) -> dict:
     return {"total": total, "asked": asked, "counts": counts, "score": avg}
 
 
-def status_bar_html(counts: dict) -> str:
+def status_bar_html(counts: dict, labels: dict | None = None) -> str:
+    labels = labels or {}
     total = sum(counts.values()) or 1
     parts = "".join(f"<i style='width:{counts[s] / total * 100:.1f}%;background:{mastery.STATUS_COLORS[s]}' "
-                    f"title='{s}: {counts[s]}'></i>" for s in mastery.STATUS_ORDER if counts[s])
+                    f"title='{labels.get(s, s)}: {counts[s]}'></i>" for s in mastery.STATUS_ORDER if counts[s])
     return f"<div class='status-bar'>{parts}</div>"
 
 
@@ -218,7 +219,10 @@ def render_status(data: dict, lec_ids: set[str] | None = None) -> None:
     stats = module_stats(data, lec_ids)
     if not stats["total"]:
         return
-    st.markdown(status_bar_html(stats["counts"]) + legend_html(data), unsafe_allow_html=True)
+    from utils import points
+
+    labels = points.STATUS_LABELS if points.active(data) else mastery.STATUS_LABELS
+    st.markdown(status_bar_html(stats["counts"], labels) + legend_html(data), unsafe_allow_html=True)
 
 
 # ---------------------------------------------------------------------------

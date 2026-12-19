@@ -1170,7 +1170,8 @@ def test_focus_tab_opens():
     at.session_state["nav"] = PAGES["module"]
     at.session_state["nav_module"] = "invfin"
     _run(at)
-    assert any(b.label == "Fokus aus Analyse vorschlagen" for b in at.button)
+    assert not any(b.label == "Fokus aus Analyse vorschlagen" for b in at.button)   # Korrektur B: entfallen
+    assert any("Analyse importieren" in e.label for e in at.expander)
 
 
 def test_question_review_propose_accept_keeps_old(monkeypatch):

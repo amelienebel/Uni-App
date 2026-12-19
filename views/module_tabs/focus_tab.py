@@ -1,5 +1,5 @@
-"""Modul-Reiter „Priorität“ (früher „Fokus“): Analyse-Text und je Minithema die Priorität.
-Neues Punktesystem (Teil 2): Analyse-Priorität + eigene Priorität; vorher der alte Fokus (bleibt für „Rückgängig“)."""
+"""Modul-Reiter „Priorität“ (früher „Fokus“): Analyse-Text, Import, Klausurprofil, Teilen und je Minithema die
+Priorität (Analyse-Priorität + eigene Priorität, Punkte). Die alte Fokus-Tabelle ist entfallen (Daten bleiben)."""
 
 from __future__ import annotations
 
@@ -8,24 +8,6 @@ import streamlit as st
 
 from utils import ai, focus, mastery, points, sessions, topics
 from utils.storage import load_module, save_module
-
-LABELS = list(focus.LEVELS.values())
-BY_LABEL = {v: k for k, v in focus.LEVELS.items()}
-
-
-def _apply_edits(module_id: str, key: str, rows: list[dict]) -> None:
-    """Callback des Editors: geänderte Stufen als „von dir“ speichern, abgewählte „Von dir“ zurücksetzen."""
-    edits = (st.session_state.get(key) or {}).get("edited_rows", {})
-    for idx, change in edits.items():
-        row = rows[int(idx)]
-        if "Fokus" in change and BY_LABEL.get(change["Fokus"]) and BY_LABEL[change["Fokus"]] != row["level"]:
-            focus.set_level(module_id, row["id"], BY_LABEL[change["Fokus"]])
-        elif change.get("Von dir") is False and row["user"]:
-            focus.reset_level(module_id, row["id"])
-        elif change.get("Von dir") is True and not row["user"]:
-            focus.set_level(module_id, row["id"], row["level"])
-    st.session_state[f"focus_ver_{module_id}"] = st.session_state.get(f"focus_ver_{module_id}", 0) + 1
-
 
 def _split_section(module_id: str, data: dict, lecs: list[dict]) -> None:
     """Zu große Minithemen teilen: Vorschläge ohne KI, jede Teilung einzeln bestätigen."""
@@ -123,36 +105,7 @@ def render(cfg: dict, module: dict, lecs: list[dict]) -> None:
         return
     _import_section(cfg, module_id, data)
     _split_section(module_id, load_module(module_id), lecs)
-    data = load_module(module_id)
-    if points.active(data):
-        _priority_table(module_id, data, mts, lecs)
-        return
-    needs = focus.needs_suggestion(data)
-    c1, c2 = st.columns([2, 3], vertical_alignment="center")
-    if c1.button("Fokus aus Analyse vorschlagen", key=f"focus_ai_{module_id}", icon=":material/auto_awesome:",
-                 type="primary" if needs else "secondary", disabled=not needs or not ai.is_available(),
-                 width="stretch"):
-        with st.spinner("Ordne die Minithemen deiner Analyse zu …"):
-            try:
-                n = focus.suggest(module_id, sessions.lec_names(lecs))
-                st.session_state[f"focus_msg_{module_id}"] = ("success", f"Fokus vorgeschlagen – {n} Stufen geändert.")
-            except ai.AIError as exc:
-                st.session_state[f"focus_msg_{module_id}"] = ("error", str(exc))
-        st.session_state[f"focus_ver_{module_id}"] = st.session_state.get(f"focus_ver_{module_id}", 0) + 1
-        st.rerun()
-    c2.caption(" · ".join(f"{focus.LEVELS[lv]} {n}" for lv, n in focus.counts(data, mts).items()))
-
-    nr = {lec["id"]: lec["nr"] for lec in lecs}
-    rows = [{"id": m["id"], "level": focus.level(data, m), "user": focus.by_user(data, m["id"]),
-             "VL": nr.get(m["lecture_id"]), "Thema": m["topic"], "Minithema": m["title"]} for m in mts]
-    df = pd.DataFrame([{"VL": r["VL"], "Thema": r["Thema"], "Minithema": r["Minithema"],
-                        "Fokus": focus.LEVELS[r["level"]], "Von dir": r["user"]} for r in rows])
-    key = f"focus_ed_{module_id}_{st.session_state.get(f'focus_ver_{module_id}', 0)}"
-    st.data_editor(df, key=key, hide_index=True, width="stretch", disabled=["VL", "Thema", "Minithema"],
-                   on_change=_apply_edits, args=(module_id, key, rows),
-                   column_config={"VL": st.column_config.NumberColumn(width="small"),
-                                  "Fokus": st.column_config.SelectboxColumn(options=LABELS, required=True),
-                                  "Von dir": st.column_config.CheckboxColumn(width="small")})
+    _priority_table(module_id, load_module(module_id), mts, lecs)
 
 
 OWN_OPTIONS = ["–"] + [points.PRIO_LABELS[p] for p in points.PRIOS]
@@ -213,10 +166,8 @@ def _priority_table(module_id: str, data: dict, mts: list[dict], lecs: list[dict
     for m in mts:
         e = points.prio_entry(data, m["id"])
         analysis = e.get("analysis")
-        label = points.PRIO_LABELS.get(analysis, "ohne Analyse")
-        if analysis and e.get("source") == "fokus":
-            label += " (Fokus)"
-        elif e.get("from_block"):
+        label = points.PRIO_LABELS.get(analysis) or "Prio 2 (ohne Analyse)"
+        if analysis and e.get("from_block"):
             label += " (Block)"
         rows.append({"id": m["id"], "VL": nr.get(m["lecture_id"]), "MT": topics.mt_nr(m), "Minithema": m["title"],
                      "Block": e.get("block", ""), "Analyse": label,
@@ -247,7 +198,6 @@ FILTERS = ["Alle", "Name weicht ab", "Nicht gefunden", "Ohne Zeile", "Doppelt", 
 
 def _mt_labels(cfg: dict, module_id: str, data: dict) -> tuple[dict[str, str], dict[str, str]]:
     """Minithema → „V2 MT 45 · Titel“ (und zurück) für die Zuordnung."""
-    from utils import sessions
 
     by_id = {}
     for lec in sessions.lectures(cfg, module_id, data):
@@ -454,7 +404,7 @@ def _bulk_prio(module_id: str, draft: dict, rs: list[dict]) -> None:
 def _assign_panel(cfg: dict, module_id: str, data: dict, draft: dict, show: list[dict],
                   by_id: dict[str, str]) -> None:
     """Zuordnung mit Suche, gefiltert nach Vorlesung (für „Name weicht ab“, „Nicht gefunden“, „Ohne Zeile“)."""
-    from utils import analysis_import, sessions
+    from utils import analysis_import
 
     if not show:
         return

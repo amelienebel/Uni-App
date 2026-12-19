@@ -116,7 +116,7 @@ def _render_quiz(cfg: dict) -> None:
     with st.container(key="kpis"):
         c1, c2, c3 = st.columns(3)
         c1.metric("Heute", f"{done_today}/{mastery.DAILY_GOAL}")
-        c2.metric("Sicher", f"{stats['counts']['sicher']}/{stats['total']}")
+        c2.metric(mastery.sure_word(data, True), f"{stats['counts']['sicher']}/{stats['total']}")
         c3.metric("Noch nie gefragt", sum(1 for m in mts if not mastery.covered(data, m)))
     progress.render_status(data, lec_ids)
 
@@ -152,7 +152,7 @@ def _render_quiz(cfg: dict) -> None:
             n = settings.pop("n")
             due = sum(1 for m in mts if mastery.is_due(data, m))
             st.caption(f"{sum(1 for m in mts if not mastery.covered(data, m))} neu · {due} fällig · "
-                       f"{stats['counts']['sicher']} sicher")
+                       f"{stats['counts']['sicher']} {mastery.sure_word(data)}")
             planner_fn = sessions.plan_quiz_v2 if points.active(data) else sessions.plan_quiz
             slots = planner_fn(data, lecs, n, settings) if mts else []
             new = sessions.new_questions_needed(data, slots, settings) if slots else 0
@@ -224,7 +224,7 @@ def render(cfg: dict) -> None:
         c1, c2, c3 = st.columns(3)
         c1.metric("Vorlesungen bisher", len(held))
         c2.metric("Abgedeckt", f"{stats['asked']}/{stats['total']}", help="Minithemen, die schon abgefragt wurden")
-        c3.metric("Sicher", stats["counts"]["sicher"])
+        c3.metric(mastery.sure_word(data, True), stats["counts"]["sicher"])
     progress.render_status(data, lec_ids)
 
     missing = legacy_without_topics(cfg, module_id, data)

@@ -30,7 +30,7 @@ DEFAULTS = {"targets": {"1": 10, "2": 7, "3": 4, "streichen": 2},
             "factors": {"1": 3.0, "2": 2.0, "3": 1.0, "streichen": 0.5},
             "min_gap": 0.5, "decay_days": 14, "decay_days_prio1": 10}
 STATUS_LABELS = {"neu": "neu", "unsicher": "0–1 Punkte", "wird sicher": "unter dem Ziel", "sicher": "Ziel erreicht"}
-# vorläufige Priorität aus dem alten Fokus (bis der Import der Analyse sie ersetzt)
+# alte Fokus-Stufe → Priorität (Korrektur A: wird nicht mehr als Priorität übernommen, nur noch für alte Tests)
 FOCUS_PRIO = {"altklausur": "1", "blatt": "2", "vorlesung": "3", "raus": "streichen"}
 
 
@@ -232,19 +232,12 @@ def provisional_priority(data: dict, mt: dict) -> str:
 
 
 def preview(data: dict, settings: dict | None = None, today: date | None = None) -> dict:
-    """Vorher/Nachher je Modul, ohne etwas zu speichern. Vor der Umstellung mit der vorläufigen Priorität."""
+    """Vorher/Nachher je Modul, ohne etwas zu speichern (ohne Analyse gilt Prio 2)."""
     from utils import mastery, topics
 
     cfg = config(settings)
     test = dict(data)
     if not active(data):
-        prio = dict(data.get("priority") or {})
-        for mt in topics.minitopics(data):
-            entry = dict(prio.get(mt["id"]) or {})
-            if entry.get("analysis") not in PRIOS:
-                entry.update({"analysis": provisional_priority(data, mt), "source": "fokus"})
-            prio[mt["id"]] = entry
-        test["priority"] = prio
         test["points_v2"] = {"active": True, "since": (today or date.today()).isoformat()}
     rows = []
     for mt in topics.minitopics(data):
@@ -261,8 +254,8 @@ def preview(data: dict, settings: dict | None = None, today: date | None = None)
 
 
 def switch_on(module_ids: list[str], backup: str, today: date | None = None) -> int:
-    """Neues Punktesystem einschalten: alte Punkte und Fokus nach data["points_archive"], vorläufige Priorität aus
-    dem Fokus (nur wo noch keine Analyse-Priorität steht). Alte Felder bleiben unverändert (Prüfsumme)."""
+    """Neues Punktesystem einschalten: alte Punkte und Fokus nach data["points_archive"]. Ohne Analyse gilt Prio 2.
+    Alte Felder bleiben unverändert (Prüfsumme)."""
     import copy
 
     from utils import mastery, topics
@@ -279,11 +272,6 @@ def switch_on(module_ids: list[str], backup: str, today: date | None = None) -> 
         if "points_archive" not in data:
             data["points_archive"] = {"date": day, "points": {m["id"]: mastery.old_points(data, m) for m in mts},
                                       "focus": copy.deepcopy(data.get("focus") or {})}
-        prio = data.setdefault("priority", {})
-        for mt in mts:
-            entry = prio.setdefault(mt["id"], {})
-            if entry.get("analysis") not in PRIOS:
-                entry.update({"analysis": provisional_priority(data, mt), "source": "fokus"})
         old = data.get("points_v2") or {}
         data["points_v2"] = {**old, "active": True, "since": old.get("since") or day, "backup": backup,
                              "switched_at": now_iso()}

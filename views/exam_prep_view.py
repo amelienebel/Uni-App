@@ -59,14 +59,14 @@ def _knowledge(data: dict) -> None:
 
 
 def _knowledge_v2(data: dict) -> None:
-    """Teil 2: sicher = Ziel der Priorität erreicht; „Streichen“ zählt nicht mit."""
+    """Teil 2: Ziel der Priorität erreicht; „Streichen“ zählt nicht mit."""
     cfg = points.config()
     mts = [m for m in topics.minitopics(data) if points.priority(data, m) != "streichen"]
     if not mts:
         return
     pts = {m["id"]: points.points(data, m, cfg=cfg) for m in mts}
     sure = [m for m in mts if pts[m["id"]] >= points.target(data, m, cfg)]
-    st.progress(len(sure) / len(mts), text=f"{len(sure)} von {len(mts)} Minithemen sicher")
+    st.progress(len(sure) / len(mts), text=f"{len(sure)} von {len(mts)} Minithemen Ziel erreicht")
     if data.get("blocks"):
         from utils import analysis_import
 
@@ -77,12 +77,12 @@ def _knowledge_v2(data: dict) -> None:
         lines = []
         for name, items in sorted(groups.items(), key=lambda kv: -shares.get(kv[0], 0)):
             ok = sum(1 for m in items if pts[m["id"]] >= points.target(data, m, cfg))
-            lines.append(f"**{name}** · {ok} von {len(items)} sicher")
+            lines.append(f"**{name}** · {ok} von {len(items)} Ziel erreicht")
         with st.expander("Je Themenblock"):
             st.markdown("  \n".join(lines))
     rest = sorted((m for m in mts if m not in sure), key=lambda m: -points.weight(data, m, cfg, pts[m["id"]]))
     if rest:
-        with st.expander(f"Noch nicht sicher ({len(rest)})"):
+        with st.expander(f"Ziel noch nicht erreicht ({len(rest)})"):
             for m in rest:
                 st.markdown(f"**{m['title']}** · {pts[m['id']]}/{points.target(data, m, cfg)} Punkte · "
                             f"{points.PRIO_LABELS[points.priority(data, m)]}")

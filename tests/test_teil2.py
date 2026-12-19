@@ -271,10 +271,10 @@ def test_switch_on_off_keeps_old_fields():
     backup = migration.make_backup("vor-punkte_test", "Test")
     assert points.switch_on(["mathe"], backup) == 1
     data = load_module("mathe")
-    assert points.active(data) and data["priority"]["a"]["analysis"] == "1"
+    assert points.active(data) and not (data.get("priority") or {}).get("a")   # Korrektur A: kein Fokus als Prio
     assert data["points_archive"]["points"]["a"] == 1 and data["points_archive"]["focus"] == before["focus"]
     assert all(data[k] == v for k, v in before.items())          # alte Felder unverändert
-    assert mastery.points(data, {"id": "a"}) == 6 and mastery.sure_at(data, {"id": "a"}) == 10
+    assert mastery.points(data, {"id": "a"}) == 6 and mastery.sure_at(data, {"id": "a"}) == 7   # Prio 2
     assert points.switch_off(["mathe"]) == 1
     data = load_module("mathe")
     assert not points.active(data) and mastery.points(data, {"id": "a"}) == 1
@@ -683,3 +683,17 @@ def test_split_minitopic_and_exam_profile(monkeypatch):
     assert len(calls) == 1 and not question_bank.needs_profile(data)
     data["analysis_prose"]["text"] = "neu"
     assert question_bank.needs_profile(data)
+
+
+def test_focus_priority_dropped_on_load():
+    from utils import points, storage
+
+    data = storage.load_module("mathe")
+    data["priority"] = {"a": {"analysis": "3", "source": "fokus"}, "b": {"analysis": "1", "source": "analyse"},
+                        "c": {"analysis": "3", "source": "fokus", "own": "1"}}
+    storage.save_module("mathe")
+    assert storage._drop_focus_priority(data)
+    assert data["priority"]["a"] == {"fokus_prio": "3"} and data["priority"]["b"]["analysis"] == "1"
+    assert points.priority(data, {"id": "a"}) == "2" and points.without_analysis(data, {"id": "a"})
+    assert points.priority(data, {"id": "c"}) == "1"
+    assert not storage._drop_focus_priority(data)

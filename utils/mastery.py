@@ -115,6 +115,21 @@ DAILY_GOAL = 5
 STATUS_LABELS = {"neu": "neu", "unsicher": "0 Punkte", "wird sicher": "1–2 Punkte", "sicher": "sicher"}
 
 
+def sure_word(data: dict, title: bool = False) -> str:
+    """„Ziel erreicht“ im neuen Punktesystem (passend zur Legende), sonst „sicher“."""
+    from utils import points
+
+    if points.active(data):
+        return "Ziel erreicht"
+    return "Sicher" if title else "sicher"
+
+
+def status_label(data: dict, status_: str) -> str:
+    from utils import points
+
+    return (points.STATUS_LABELS if points.active(data) else STATUS_LABELS).get(status_, status_)
+
+
 def task_point(data: dict, mt: dict) -> bool:
     """„Sicher“ in einer Aufgabe: Nacharbeit „SICHER“ oder Übungsblatt „lief gut“ – zusammen höchstens 1 Punkt."""
     e = peek(data, mt["id"])

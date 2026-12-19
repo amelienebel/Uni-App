@@ -118,11 +118,12 @@ def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
     c1, c2 = st.columns([3, 1], vertical_alignment="center")
     if planner.QUIZ_REPLACES_CHECKS:
         c1.progress(stats["counts"]["sicher"] / stats["total"] if stats["total"] else 0.0,
-                    text=f"{stats['counts']['sicher']} von {stats['total']} Minithemen sicher · "
+                    text=f"{stats['counts']['sicher']} von {stats['total']} Minithemen {mastery.sure_word(data)} · "
                     f"{stats['asked']} schon gefragt")
     else:
         c1.progress(stats["asked"] / stats["total"] if stats["total"] else 0.0,
-                    text=f"{stats['asked']} von {stats['total']} Minithemen abgefragt · {stats['counts']['sicher']} sicher")
+                    text=f"{stats['asked']} von {stats['total']} Minithemen abgefragt · {stats['counts']['sicher']} "
+                    f"{mastery.sure_word(data)}")
     c2.button("Quiz" if planner.QUIZ_REPLACES_CHECKS else "Wochentraining", key=f"ws_train_{module_id}",
               type="primary", icon=":material/quiz:", width="stretch", on_click=open_training, args=(module_id,))
     progress.render_status(data, {lec["id"] for lec in held})

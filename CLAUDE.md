@@ -342,7 +342,18 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   geändert“; Filter + Vorlesung; Alle/keine/sichtbare auswählen; Priorität für markierte Zeilen. `apply`: je MT die
   geltende Zeile, `analysis` = Wert der Analyse, in der Vorschau geänderte Prio → `own` (ein späterer Import ändert sie
   nie), unveränderte Analyse-Prio wird beim nächsten Import aktualisiert.
-  Offen (E3b): Klausurprofil, Teilen, Nacharbeit-/Blatt-Einfügen ohne KI, 2. Durchgang je Aufgabe.
+- **E3b (in Arbeit):** Nacharbeit ohne KI (`nacharbeit.parse`/`apply_parsed`: `[MT n · Folie …]` unter den
+  Überschriften, Nummern der Vorlesung; Vorschau mit Stufe/MT änderbar, Entwurf `draft` bis „Änderungen speichern“,
+  dann `edits`; Zeilen ohne Nummer werden gezeigt, nicht geraten; `map_summary` (Haiku) bleibt ungenutzt; NICHT
+  GESCHAFFT = `offen`, keine Punkte, graue Pille „nicht bearbeitet“ `mastery.not_worked`, CSS `mt-nb`).
+  Übungsblatt-Einfügen (`utils/sheet_paste.py`, data["sheet_paste"][blatt | blatt#2]): Zeilen Lief gut/Ging so/Lief
+  schlecht, Aufgabe, [V2 MT 45, V7 MT 3], Hilfe; Stufe `stage_for` (niedrigere gewinnt, fehlende Hilfe = mittel) →
+  exercise_flags gut/mittel/schlecht mit Kennung des Durchgangs (alte Einträge vorher in `replaced_flags`); nur
+  Zeilen ohne Nummer/[kein MT] per Haiku (`map_missing`, Markierung „KI“); Aufgaben je MT aus den Zeilen + Aufgaben-
+  tabelle der Analyse (`analysis_tasks`, `sheet_nr`); mit Einfügen keine große Haiku-Zuordnung mehr
+  (`needs_exercise_mapping` False). Alte drei Felder nur noch lesend („Frühere Rückmeldung“). `task_stages` = Stufe je
+  Aufgabe im 1. Durchgang (für 3.10).
+  Offen: Klausurprofil, Teilen, 2. Durchgang je Aufgabe.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

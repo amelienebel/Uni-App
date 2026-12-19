@@ -507,3 +507,97 @@ def test_by_blocks_two_stage():
     w = {"k1": 10.0, "g1": 6.0, "g2": 6.0}
     out = [m["id"] for m in sessions._by_blocks(d, ranked, w)]
     assert out[0] == "g1" and set(out) == {"k1", "g1", "g2"}
+
+
+def test_nacharbeit_parsed_without_ai(monkeypatch):
+    from utils import mastery, nacharbeit, points, storage, topics
+
+    data = storage.load_module("mathe")
+    data.setdefault("topics", {})["vl1"] = {"topics": [{"id": "t", "title": "T", "minitopics": [
+        {"id": f"m{i}", "title": f"Thema {i}", "lecture_id": "vl1"} for i in range(1, 7)]}]}
+    topics.ensure_numbers(data)
+    monkeypatch.setattr(nacharbeit.ai, "complete_json", lambda *a, **k: (_ for _ in ()).throw(AssertionError))
+    assert nacharbeit.parse_numbers("- [MT 2, 4 · Folie 3–5] x") == ["2", "4"]
+    assert nacharbeit.parse_numbers("[MT 1–3 · Folie 2]") == ["1", "2", "3"]
+    assert nacharbeit.parse_numbers("[MT 12a · Folie 2]") == ["12a"]
+    text = ("**SICHER:**\n- [MT 1 · Folie 3–5] Definition klar\n\nWACKELIG:\n- [MT 2, 3 · Folie 6] Vorzeichen\n"
+            "NICHT VERSTANDEN:\n- [MT 4 · Folie 8] Herleitung\n- ohne Nummer gar nichts\n"
+            "NICHT GESCHAFFT:\n- [MT 5 · Folie 9]\n- [MT 99 · Folie 9] unbekannt\n"
+            "ALS NÄCHSTES ÜBEN:\n- [MT 2] mehr Aufgaben")
+    nacharbeit.save("mathe", "vl1", text)
+    rows = nacharbeit.parse(data, "vl1")
+    assert [r["category"] for r in rows] == ["sicher", "wackelig", "unklar", "unklar", "offen", "offen", "ueben"]
+    assert rows[3]["nrs"] == [] and rows[5]["missing"] == ["99"] and rows[1]["reason"] == "Vorzeichen"
+    assert nacharbeit.apply_parsed("mathe", "vl1") == 6
+    mt = {m["id"]: m for m in topics.minitopics(data, "vl1")}
+    assert mastery.nacharbeit_rating(data, mt["m1"]) == "sicher"
+    assert mastery.nacharbeit_rating(data, mt["m4"]) == "unklar"
+    assert mastery.not_worked(data, mt["m5"]) and points.events(data, "m5") == []
+    assert any("mehr Aufgaben" in n for n in mastery.weak_notes(data, mt["m2"]))
+    assert not nacharbeit.needs_mapping(data, "vl1")
+    # Entwurf: Stufe ändern gilt erst nach Speichern
+    nacharbeit.set_edit("mathe", "vl1", rows[0]["key"], category="wackelig", nrs=["1", "6"])
+    assert mastery.nacharbeit_rating(data, mt["m1"]) == "sicher" and nacharbeit.has_draft(data, "vl1")
+    nacharbeit.save_draft("mathe", "vl1")
+    assert mastery.nacharbeit_rating(data, mt["m1"]) == "wackelig"
+    assert mastery.nacharbeit_rating(data, mt["m6"]) == "wackelig" and not nacharbeit.has_draft(data, "vl1")
+    assert nacharbeit.parse(data, "vl1")[0]["edited"]
+
+
+def test_sheet_paste_rule_and_apply(monkeypatch):
+    from utils import mastery, points, sessions, sheet_paste, storage, topics, units
+    from utils.config import get_module, load_config
+
+    sp = sheet_paste
+    assert sp.stage_for("gut", "sicher") == "sicher"
+    assert sp.stage_for("gut", None) == "mittel"            # fehlende Hilfe = mittel
+    assert sp.stage_for("gut", "mittel") == "mittel"
+    assert sp.stage_for("mittel", "sicher") == "mittel"
+    assert sp.stage_for("gut", "unsicher") == "unsicher"    # niedrigere gewinnt
+    assert sp.stage_for("schlecht", "sicher") == "unsicher"
+    assert sp.help_stage("… · Hilfe: Rückfrage, Lösung")[0] == "unsicher"
+    assert sp.help_stage("Hilfe: keine")[0] == "sicher" and sp.help_stage("ohne Angabe")[0] is None
+    assert sp.refs("V2 MT 45, V7 MT 3") == [(2, "45"), (7, "3")]
+    assert sp.refs("V2 MT 45, 46; V3 MT 1–3") == [(2, "45"), (2, "46"), (3, "1"), (3, "2"), (3, "3")]
+    assert sp.task_name("Lief gut · Aufgabe 3b) · [V2 MT 1]") == "A3b"
+
+    cfg = load_config()
+    data = storage.load_module("mathe")
+    lecs = {lec["nr"]: lec for lec in sessions.lectures(cfg, "mathe", data)}
+    data.setdefault("topics", {})
+    for nr in (1, 2):
+        lid = lecs[nr]["id"]
+        data["topics"][lid] = {"topics": [{"id": f"t{nr}", "title": "T", "minitopics": [
+            {"id": f"v{nr}m{i}", "title": f"Thema {i}", "lecture_id": lid} for i in range(1, 4)]}]}
+    topics.ensure_numbers(data)
+    ex = units.all_units(cfg, get_module(cfg, "mathe"), data)[1][2]
+    data["analysis_tasks"] = [{"blatt": sp.sheet_nr(ex), "aufgabe": "A9", "refs": ["1:3"]}]
+    text = ("Lief gut · A1 · [V1 MT 1] · Mengen · Hilfe: keine\n"
+            "Ging so · A2 · [V1 MT 2, V2 MT 1] · Vorzeichen · Grund: Eile · Hilfe: Hinweis\n"
+            "Lief schlecht · A3 · [kein MT] · Beweis · Hilfe: Lösung\n"
+            "Lief gut · A4 · [V2 MT 9] · unbekannt\n")
+    sp.save_text("mathe", ex, 1, text)
+    monkeypatch.setattr(sp.ai, "complete_json", lambda *a, **k: {"links": [{"line": 1, "minitopics": [1]}]})
+    assert sp.map_missing(cfg, "mathe", ex, 1) == 1        # nur die Zeile mit [kein MT]
+    rows = sp.parse(cfg, "mathe", data, ex, 1)
+    assert [r["stage"] for r in rows] == ["sicher", "mittel", "unsicher", "mittel"]
+    assert rows[2]["ai"] and rows[3]["missing"] == ["V2 MT 9"]
+    assert sp.apply(cfg, "mathe", ex, 1) == 4
+    rating = {m["id"]: mastery.exercise_rating(data, m, ex["id"]) for m in topics.minitopics(data)}
+    assert rating["v1m1"] == "schlecht"     # A1 sicher, aber per KI auch A3 unsicher → schwächste
+    assert rating["v1m2"] == "mittel" and rating["v2m1"] == "mittel"
+    assert [e["delta"] for e in points.events(data, "v1m1")] == [-1]
+    assert "A9" in mastery.exercise_tasks(data, {"id": "v1m3"}, ex["id"])   # aus der Aufgabentabelle
+    assert sp.task_stages(cfg, "mathe", data, ex)["A3"] == "unsicher"
+    assert not sessions.needs_exercise_mapping(data, ex)
+    # Stufe ändern (Entwurf) → erst nach Übernehmen
+    sp.set_edit("mathe", ex, 1, rows[1]["key"], stage="unsicher")
+    assert mastery.exercise_rating(data, {"id": "v1m2"}, ex["id"]) == "mittel"
+    sp.apply(cfg, "mathe", ex, 1)
+    assert mastery.exercise_rating(data, {"id": "v1m2"}, ex["id"]) == "schlecht"
+    # 2. Durchgang getrennt; „gut“ schließt offene Schwächen des 1.
+    sp.save_text("mathe", ex, 2, "Lief gut · A2 · [V1 MT 2] · klappt · Hilfe: keine")
+    sp.apply(cfg, "mathe", ex, 2)
+    flags = mastery.peek(data, "v1m2")["exercise_flags"]
+    assert {f["exercise_id"] for f in flags} == {ex["id"], ex["id"] + "#2"}
+    assert not any(f["open"] for f in flags if f["exercise_id"] == ex["id"])

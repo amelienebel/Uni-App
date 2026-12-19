@@ -188,10 +188,7 @@ def _create(cfg: dict, module_id: str, lec: dict, lecs: list[dict]) -> None:
     from utils import nacharbeit
 
     if nacharbeit.needs_mapping(load_module(module_id), lec["id"]):
-        try:
-            nacharbeit.map_summary(cfg, module_id, lec["id"])
-        except ai.AIError:
-            pass
+        nacharbeit.apply_parsed(module_id, lec["id"])
     _msg(module_id, "success", f"{n} Minithemen angelegt – Upload erledigt.")
 
 
@@ -393,14 +390,72 @@ def _save_summary(cfg: dict, module_id: str, lec: dict, text: str) -> None:
     nacharbeit.save(module_id, lec["id"], text)
     if text.strip():
         set_done(module_id, lec, "nacharbeit")
-    if text.strip() and ai.is_available() and topics.minitopics(load_module(module_id), lec["id"]):
-        with st.spinner("Ordne die Zusammenfassung den Minithemen zu …"):
-            try:
-                n = nacharbeit.map_summary(cfg, module_id, lec["id"])
-            except ai.AIError as exc:
-                _msg(module_id, "error", str(exc))
-                return
+    if text.strip() and topics.minitopics(load_module(module_id), lec["id"]):
+        n = nacharbeit.apply_parsed(module_id, lec["id"])
         _msg(module_id, "success", f"Gespeichert – {n} Zuordnungen zu Minithemen.")
+
+
+def _parsed_preview(module_id: str, lec: dict) -> None:
+    """Vorschau der gelesenen Zeilen: Stufe und MT-Nummern änderbar (Entwurf bis „Änderungen speichern“)."""
+    import pandas as pd
+
+    from utils import nacharbeit
+
+    data = load_module(module_id)
+    rows = nacharbeit.parse(data, lec["id"])
+    if not rows:
+        return
+    titles = {m["id"]: f"MT {topics.mt_nr(m)} · {m['title']}"
+              for m in topics.minitopics(data, lec["id"], include_excluded=True)}
+    labels = nacharbeit.CATEGORY_LABELS
+    back = {v: k for k, v in labels.items()}
+    no_nr = sum(1 for r in rows if not r["nrs"])
+    missing = sum(1 for r in rows if r["missing"])
+    head = f"Gelesene Zeilen ({len(rows)})"
+    if no_nr or missing:
+        head += f" · {no_nr} ohne Nummer · {missing} mit unbekannter Nummer"
+    with st.expander(head, icon=":material/table_rows:", expanded=bool(no_nr or missing
+                                                                     or nacharbeit.has_draft(data, lec["id"]))):
+        def hint(r: dict) -> str:
+            if not r["nrs"]:
+                return "ohne Nummer"
+            if r["missing"]:
+                return "nicht gefunden: " + ", ".join(r["missing"])
+            return "von mir geändert" if r["edited"] else ""
+
+        df = pd.DataFrame([{"Zeile": r["line"], "Stufe": labels.get(r["category"], r["category"]),
+                            "MT": ", ".join(r["nrs"]), "Minithemen": " | ".join(titles[i] for i in r["mt_ids"]),
+                            "Hinweis": hint(r)} for r in rows])
+        ver = st.session_state.get(f"nprev_ver_{lec['id']}", 0)
+        edited = st.data_editor(
+            df, hide_index=True, width="stretch", key=f"nprev_{lec['id']}_{ver}",
+            column_config={"Zeile": st.column_config.TextColumn(disabled=True, width="large"),
+                           "Stufe": st.column_config.SelectboxColumn(options=list(labels.values()), required=True),
+                           "MT": st.column_config.TextColumn(help="z. B. 3, 5 oder 3–5"),
+                           "Minithemen": st.column_config.TextColumn(disabled=True, width="large"),
+                           "Hinweis": st.column_config.TextColumn(disabled=True)})
+        changed = False
+        for r, (_, new) in zip(rows, edited.iterrows()):
+            cat = back.get(new["Stufe"], r["category"])
+            nrs = nacharbeit.parse_numbers("MT " + str(new["MT"] or "")) if str(new["MT"] or "").strip() else []
+            if cat != r["category"] or nrs != r["nrs"]:
+                nacharbeit.set_edit(module_id, lec["id"], r["key"], category=cat, nrs=nrs)
+                changed = True
+        if changed:
+            st.session_state[f"nprev_ver_{lec['id']}"] = ver + 1
+            st.rerun()
+        if nacharbeit.has_draft(load_module(module_id), lec["id"]):
+            c1, c2 = st.columns(2)
+            if c1.button("Änderungen speichern", key=f"nprev_save_{lec['id']}", type="primary",
+                         icon=":material/save:", width="stretch"):
+                n = nacharbeit.save_draft(module_id, lec["id"])
+                _msg(module_id, "success", f"Gespeichert – {n} Zuordnungen zu Minithemen.")
+                st.session_state[f"nprev_ver_{lec['id']}"] = ver + 1
+                st.rerun()
+            if c2.button("Verwerfen", key=f"nprev_drop_{lec['id']}", icon=":material/undo:", width="stretch"):
+                nacharbeit.discard_draft(module_id, lec["id"])
+                st.session_state[f"nprev_ver_{lec['id']}"] = ver + 1
+                st.rerun()
 
 
 def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
@@ -430,6 +485,11 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
             st.rerun()
     if nacharbeit.has_summary(data, lec["id"]) and not topics.minitopics(data, lec["id"]):
         st.caption("Wird den Minithemen zugeordnet, sobald der Upload abgeschlossen ist.")
+    elif nacharbeit.has_summary(data, lec["id"]):
+        if nacharbeit.needs_mapping(data, lec["id"]):
+            nacharbeit.apply_parsed(module_id, lec["id"])
+            data = load_module(module_id)
+        _parsed_preview(module_id, lec)
     groups = nacharbeit.rated(data, lec["id"])
     if any(groups[r] for r in mastery.NACH_RATINGS):
         for rating, label in mastery.NACH_RATINGS.items():
@@ -441,8 +501,9 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
             for mt in groups[rating]:
                 nach = mastery.peek(data, mt["id"]).get("nacharbeit") or {}
                 extra = f" – {nach['text']}" if nach.get("text") and rating != "sicher" else ""
-                st.markdown(f"<span class='mt-dot' style='background:{color}'></span>{mt['title']}"
-                            f"<span class='small-muted'>{extra}</span>", unsafe_allow_html=True)
+                pill = "<span class='mt-nb'>nicht bearbeitet</span>" if mastery.not_worked(data, mt) else ""
+                st.markdown(f"<span class='mt-dot' style='background:{color}'></span>MT {topics.mt_nr(mt)} · "
+                            f"{mt['title']}{pill}<span class='small-muted'>{extra}</span>", unsafe_allow_html=True)
         if groups[None]:
             st.markdown(f"**Nicht erwähnt** <span class='small-muted'>{len(groups[None])}</span>",
                         unsafe_allow_html=True)

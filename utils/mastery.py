@@ -408,6 +408,12 @@ def nacharbeit_rating(data: dict, mt: dict) -> str | None:
     return (peek(data, mt["id"]).get("nacharbeit") or {}).get("rating")
 
 
+def not_worked(data: dict, mt: dict) -> bool:
+    """Nacharbeit „nicht geschafft“ und noch keine Antwort → graue Pille „nicht bearbeitet“, zählt keine Punkte."""
+    e = peek(data, mt["id"])
+    return (e.get("nacharbeit") or {}).get("rating") == "offen" and not e.get("history")
+
+
 def has_open_nacharbeit(data: dict, mt: dict) -> bool:
     return bool((peek(data, mt["id"]).get("nacharbeit") or {}).get("open"))
 

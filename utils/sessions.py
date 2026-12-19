@@ -972,6 +972,10 @@ def map_feedback(cfg: dict, module_id: str, ex: dict, rnd: int = 1) -> int:
 
 def needs_second_mapping(data: dict, ex: dict) -> bool:
     """Rückmeldung des 2. Durchgangs geändert → neu zuordnen."""
+    from utils import sheet_paste
+
+    if sheet_paste.has_paste(data, ex, 2):  # eingefügte Rückmeldung ersetzt die KI-Zuordnung
+        return False
     if not topics.minitopics(data) or not units.has_feedback_round(data, ex["id"], 2):
         return False
     fb = (data.get("exercise_feedback2") or {}).get(ex["id"]) or {}
@@ -980,6 +984,10 @@ def needs_second_mapping(data: dict, ex: dict) -> bool:
 
 def needs_exercise_mapping(data: dict, ex: dict) -> bool:
     """Rückmeldung geändert, Blatt/Lösung neu hochgeladen oder ältere Zuordnung → neu zuordnen."""
+    from utils import sheet_paste
+
+    if sheet_paste.has_paste(data, ex, 1):  # eingefügte Rückmeldung ersetzt die KI-Zuordnung
+        return False
     if not topics.minitopics(data):
         return False
     fb = (data.get("exercise_feedback") or {}).get(ex["id"]) or {}
@@ -992,10 +1000,17 @@ def needs_exercise_mapping(data: dict, ex: dict) -> bool:
 
 
 def ensure_feedback_mapped(cfg: dict, module_id: str) -> None:
-    if not ai.is_available():
-        return
+    from utils import sheet_paste
+
     data = load_module(module_id)
     _, exs = units.all_units(cfg, get_module(cfg, module_id), data)
+    for ex in exs:  # eingefügte Rückmeldungen (ohne KI)
+        for rnd in (1, 2):
+            if sheet_paste.needs_apply(data, ex, rnd):
+                sheet_paste.apply(cfg, module_id, ex, rnd)
+                data = load_module(module_id)
+    if not ai.is_available():
+        return
     for ex in exs:
         for rnd, needed in ((1, needs_exercise_mapping), (2, needs_second_mapping)):
             if not needed(data, ex):

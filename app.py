@@ -251,6 +251,8 @@ st.markdown("""
   .step-optional { opacity: 0.6; border: 1.5px dotted rgba(128, 128, 128, 0.55); }
   .mt-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.2rem 0 0.5rem 0; }
   .mt-chip { border: 1px solid; border-radius: 999px; padding: 0.08rem 0.55rem; font-size: 0.8rem; }
+  .mt-nb { display: inline-block; margin-left: 0.35rem; padding: 0 0.45rem; border-radius: 999px; background: #9AA3AF33;
+           color: #6B7280; font-size: 0.72rem; vertical-align: 0.05em; }
   .mt-chip .mt-ex { font-family: "Material Symbols Rounded"; font-size: 0.85rem; vertical-align: -0.15em;
     margin-right: 0.2rem; color: #E08A1E; }
   .mt-dot { display: inline-block; width: 0.6rem; height: 0.6rem; border-radius: 50%; margin-right: 0.45rem; }

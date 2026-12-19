@@ -596,13 +596,14 @@ def test_exercise_feedback_flows_into_cards_quiz_and_grading(monkeypatch):
     at.session_state["nav_module"] = "invfin"
     at.session_state["unit_invfin"] = ex["id"]
     _run(at)
-    at.text_area[0].input("Barwert sicher")
-    at.text_area[2].input("Annuität: Rentenbarwertfaktor falsch abgezinst")
-    _button(at, "Speichern").click()
+    at.text_area[0].input("Lief gut · A1 · Barwert sicher · Hilfe: keine\n"
+                          "Lief schlecht · A2 · Annuität: Rentenbarwertfaktor falsch abgezinst · Hilfe: Lösung")
+    _button(at, "Speichern & auswerten").click()
     _run(at)
-    fb = at.session_state["_module_invfin"]["exercise_feedback"][ex["id"]]
-    assert fb["bad"].startswith("Annuität") and fb["good"] == "Barwert sicher"
-    assert units.has_feedback(at.session_state["_module_invfin"], ex["id"])
+    assert not at.exception
+    paste = at.session_state["_module_invfin"]["sheet_paste"][ex["id"]]
+    assert "Rentenbarwertfaktor" in paste["text"]
+    fb = {"good": "Barwert sicher", "bad": "Annuität: Rentenbarwertfaktor falsch abgezinst"}
 
     data = storage.load_module("invfin")
     data["exercise_feedback"] = {ex["id"]: dict(fb)}

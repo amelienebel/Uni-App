@@ -7,8 +7,7 @@ import streamlit as st
 from utils import planner
 from utils.config import WEEKDAYS_SHORT, get_module
 from utils.storage import chapter_label, get_schedule, lecture_breaks, load_module, load_todos, save_module
-from utils.storage import now_iso
-from utils.units import (exercise_feedback_round, has_second_round, related_lectures, second_round_key,
+from utils.units import (has_second_round, related_lectures, second_round_key,
                          second_round_on, session_text, short_label, unit_docs)
 from views.common import done_button, open_unit, task_timer
 from views.module_tabs.files import file_list, show_messages, uploader
@@ -19,25 +18,136 @@ def _set_chapter(module_id: str, unit_id: str, widget_key: str) -> None:
     save_module(module_id)
 
 
+def _fmt_refs(refs: list) -> str:
+    groups: dict[int, list[str]] = {}
+    for lec_nr, nr in refs:
+        groups.setdefault(int(lec_nr), []).append(str(nr))
+    return "; ".join(f"V{lec} MT {', '.join(nrs)}" for lec, nrs in groups.items())
+
+
 def _feedback(module_id: str, ex: dict, rnd: int = 1) -> None:
-    """Rückmeldung aus der Übung (gut / ging so / schlecht) → wird den Minithemen zugeordnet."""
+    """Rückmeldung aus dem Chat einfügen (je Durchgang) → Vorschau → Bewertung der Minithemen. Die alten drei
+    Felder bleiben nur zum Lesen sichtbar."""
+    from utils import sheet_paste
+    from utils.config import load_config
+
     data = load_module(module_id)
-    fb = exercise_feedback_round(data, ex["id"], rnd)
+    item = sheet_paste.entry(data, ex, rnd)
     suffix = "" if rnd == 1 else "_r2"
     with st.container(border=True, key=f"fbbox{suffix}_{ex['id'].replace(':', '_')}"):
         st.markdown("#### :material/forum: Rückmeldung zum Blatt" + (" · 2. Durchgang" if rnd == 2 else ""))
-        with st.form(f"exfb{suffix}_{module_id}_{ex['id']}", border=False):
-            c1, c2, c3 = st.columns(3)
-            good = c1.text_area(":green[:material/thumb_up:] Lief gut", fb["good"], height=150)
-            mid = c2.text_area(":orange[:material/thumbs_up_down:] Ging so", fb["mid"], height=150)
-            bad = c3.text_area(":red[:material/thumb_down:] Lief schlecht", fb["bad"], height=150)
-            if st.form_submit_button("Speichern", type="primary", width="stretch"):
-                fb.update({"good": good.strip(), "mid": mid.strip(), "bad": bad.strip(), "updated_at": now_iso()})
-                save_module(module_id)
-                if _map_feedback(module_id, ex, rnd):
-                    st.toast("Rückmeldung gespeichert und zugeordnet", icon=":material/check:")
-        if fb.get("updated_at"):
-            st.caption(f"Gespeichert am {fb['updated_at'][:16].replace('T', ' um ')}")
+        with st.form(f"expaste{suffix}_{module_id}_{ex['id']}", border=False):
+            text = st.text_area("Rückmeldung aus dem Chat", item.get("text", ""), height=200,
+                                placeholder="Lief schlecht · A3 · [V2 MT 45, V7 MT 3] · Fehler · Grund · Hilfe: Hinweis")
+            if st.form_submit_button("Speichern & auswerten", type="primary", icon=":material/save:",
+                                     width="stretch"):
+                sheet_paste.save_text(module_id, ex, rnd, text)
+                if text.strip():
+                    _paste_apply(module_id, ex, rnd)
+                st.rerun()
+        if item.get("updated_at"):
+            st.caption(f"Gespeichert am {item['updated_at'][:16].replace('T', ' um ')}")
+        if sheet_paste.has_paste(data, ex, rnd):
+            _paste_preview(load_config(), module_id, ex, rnd)
+        fb = (data.get("exercise_feedback" if rnd == 1 else "exercise_feedback2") or {}).get(ex["id"]) or {}
+        old = [(label, fb.get(k, "")) for k, label in (("good", "Lief gut"), ("mid", "Ging so"),
+                                                       ("bad", "Lief schlecht")) if (fb.get(k) or "").strip()]
+        if old:
+            with st.expander("Frühere Rückmeldung", icon=":material/history:"):
+                for label, txt in old:
+                    st.markdown(f"**{label}**")
+                    st.text(txt)
+
+
+def _paste_apply(module_id: str, ex: dict, rnd: int) -> None:
+    from utils import ai, sheet_paste
+    from utils.config import load_config
+
+    cfg = load_config()
+    if ai.is_available():
+        try:
+            with st.spinner("Ordne Zeilen ohne MT-Nummer zu …"):
+                sheet_paste.map_missing(cfg, module_id, ex, rnd)
+        except ai.AIError as exc:
+            st.session_state[f"expaste_err_{ex['id']}"] = str(exc)
+    n = sheet_paste.apply(cfg, module_id, ex, rnd)
+    st.toast(f"Gespeichert – {n} Zuordnungen zu Minithemen", icon=":material/check:")
+
+
+def _paste_preview(cfg: dict, module_id: str, ex: dict, rnd: int) -> None:
+    import pandas as pd
+
+    from utils import sheet_paste, topics
+
+    if err := st.session_state.pop(f"expaste_err_{ex['id']}", None):
+        st.error(f"Zuordnen der Zeilen ohne Nummer hat nicht geklappt: {err}")
+    data = load_module(module_id)
+    rows = sheet_paste.parse(cfg, module_id, data, ex, rnd)
+    if not rows:
+        st.warning("Keine Zeilen erkannt.")
+        return
+    lec_nr = {lec["id"]: lec["nr"] for lec in sheet_paste._lectures(cfg, module_id, data).values()}
+    titles = {m["id"]: f"V{lec_nr.get(m['lecture_id'], '?')} MT {topics.mt_nr(m)} · {m['title']}"
+              for m in topics.minitopics(data, include_excluded=True)}
+    open_rows = sum(1 for r in rows if not r["mt_ids"])
+    ai_rows = sum(1 for r in rows if r["ai"])
+    head = f"Gelesene Zeilen ({len(rows)})"
+    if open_rows:
+        head += f" · {open_rows} ohne Minithema"
+    if ai_rows:
+        head += f" · {ai_rows} per KI zugeordnet"
+
+    def hint(r: dict) -> str:
+        parts = []
+        if r["ai"]:
+            parts.append("KI")
+        elif not r["refs"]:
+            parts.append("kein MT" if r["no_mt"] else "ohne Nummer")
+        if r["missing"]:
+            parts.append("nicht gefunden: " + ", ".join(r["missing"]))
+        if r["edited"]:
+            parts.append("von mir geändert")
+        return " · ".join(parts)
+
+    sk = f"{ex['id']}_{rnd}"
+    with st.expander(head, icon=":material/table_rows:",
+                     expanded=bool(open_rows or ai_rows or sheet_paste.has_draft(data, ex, rnd))):
+        df = pd.DataFrame([{"Zeile": r["line"], "Aufgabe": r["task"], "Stufe": r["stage"],
+                            "MT": _fmt_refs(r["refs"]), "Minithemen": " | ".join(titles.get(i, i) for i in r["mt_ids"]),
+                            "Hilfe": r["help_text"] or "–", "Hinweis": hint(r)} for r in rows])
+        ver = st.session_state.get(f"exprev_ver_{sk}", 0)
+        edited = st.data_editor(
+            df, hide_index=True, width="stretch", key=f"exprev_{sk}_{ver}",
+            column_config={"Zeile": st.column_config.TextColumn(disabled=True, width="large"),
+                           "Aufgabe": st.column_config.TextColumn(disabled=True),
+                           "Stufe": st.column_config.SelectboxColumn(options=list(sheet_paste.STAGES), required=True),
+                           "MT": st.column_config.TextColumn(help="z. B. V2 MT 45, 46; V7 MT 3"),
+                           "Minithemen": st.column_config.TextColumn(disabled=True, width="large"),
+                           "Hilfe": st.column_config.TextColumn(disabled=True),
+                           "Hinweis": st.column_config.TextColumn(disabled=True)})
+        changed = False
+        for r, (_, new) in zip(rows, edited.iterrows()):
+            new_refs = sheet_paste.refs(str(new["MT"] or ""))
+            refs_changed = _fmt_refs(new_refs) != _fmt_refs(r["refs"])
+            if new["Stufe"] != r["stage"] or refs_changed:
+                sheet_paste.set_edit(module_id, ex, rnd, r["key"], stage=new["Stufe"],
+                                     refs_=new_refs if refs_changed else None)
+                changed = True
+        if changed:
+            st.session_state[f"exprev_ver_{sk}"] = ver + 1
+            st.rerun()
+        if sheet_paste.has_draft(load_module(module_id), ex, rnd):
+            c1, c2 = st.columns(2)
+            if c1.button("Änderungen speichern", key=f"exprev_save_{sk}", type="primary", icon=":material/save:",
+                         width="stretch"):
+                n = sheet_paste.apply(cfg, module_id, ex, rnd)
+                st.toast(f"Gespeichert – {n} Zuordnungen zu Minithemen", icon=":material/check:")
+                st.session_state[f"exprev_ver_{sk}"] = ver + 1
+                st.rerun()
+            if c2.button("Verwerfen", key=f"exprev_drop_{sk}", icon=":material/undo:", width="stretch"):
+                sheet_paste.discard_draft(module_id, ex, rnd)
+                st.session_state[f"exprev_ver_{sk}"] = ver + 1
+                st.rerun()
 
 
 def _map_feedback(module_id: str, ex: dict, rnd: int = 1) -> bool:
@@ -60,8 +170,12 @@ def _map_feedback(module_id: str, ex: dict, rnd: int = 1) -> bool:
 
 
 def _remap(module_id: str, ex: dict) -> None:
-    from utils import ai, sessions
+    from utils import ai, sessions, sheet_paste
     from utils.config import load_config
+
+    if sheet_paste.has_paste(load_module(module_id), ex, 1):
+        sheet_paste.apply(load_config(), module_id, ex, 1)
+        return
 
     with st.spinner("Ordne das Blatt den Minithemen zu …"):
         try:
@@ -72,7 +186,7 @@ def _remap(module_id: str, ex: dict) -> None:
 
 def _sheet_topics(cfg: dict, module_id: str, ex: dict, lecs: list[dict]) -> None:
     """Welche Minithemen (auch aus früheren Vorlesungen) im Blatt dran kamen und wie es dabei lief."""
-    from utils import ai, mastery, sessions, topics
+    from utils import ai, mastery, sessions, sheet_paste, topics
     from views import progress
 
     if not planner.LEARNING_V2:
@@ -91,7 +205,7 @@ def _sheet_topics(cfg: dict, module_id: str, ex: dict, lecs: list[dict]) -> None
         h1.markdown(f"#### :material/hub: Kommt im Blatt dran · {len(mts)} Minithemen")
         if h2.button("Neu zuordnen" if mts else "Zuordnen", key=f"remap_{ex['id']}", icon=":material/auto_awesome:",
                      type="secondary" if mts and not pending else "primary", width="stretch",
-                     disabled=not ai.is_available()):
+                     disabled=not ai.is_available() and not sheet_paste.has_paste(data, ex, 1)):
             _remap(module_id, ex)
             st.rerun()
         if fb.get("mapped_at") and not fb.get("sheet_read", True) and sessions.sheet_docs(data, ex):

@@ -524,6 +524,10 @@ def exercise_feedback_material(cfg: dict, module_id: str, data: dict, chapter_id
     """Rückmeldungen der Nutzerin zu den Übungen (was gut/schlecht lief) – gewählte Kapitel zuerst."""
     fb_all = {k: v for k, v in (data.get("exercise_feedback") or {}).items()
               if any((v.get(f) or "").strip() for f, _ in FEEDBACK_FIELDS)}
+    for k, v in (data.get("sheet_paste") or {}).items():  # eingefügte Rückmeldung (Teil 2, Etappe 3)
+        if (v.get("text") or "").strip():
+            fb_all.setdefault(k, {})
+    pastes = data.get("sheet_paste") or {}
     if not fb_all:
         return ""
     exs = {ex["id"]: ex for ex in all_units(cfg, get_module(cfg, module_id), data)[1]}
@@ -537,6 +541,8 @@ def exercise_feedback_material(cfg: dict, module_id: str, data: dict, chapter_id
         if ex.get("chapter_id"):
             title += f" ({chapter_label(data, ex['chapter_id'])})"
         body = "\n".join(f"{label}: {fb[f].strip()}" for f, label in FEEDBACK_FIELDS if (fb.get(f) or "").strip())
+        if (pastes.get(unit_id) or {}).get("text", "").strip():
+            body = "\n".join(x for x in (body, pastes[unit_id]["text"].strip()) if x)
         block = f"<uebung name=\"{title}\">\n{body}\n</uebung>"
         if used + len(block) > FEEDBACK_CHARS:
             break

@@ -326,4 +326,43 @@ def _second_round(cfg: dict, module_id: str, ex: dict) -> None:
         task_timer(c1, key, module_id, "2. Durchgang", f"{ex['title']} – 2. Durchgang", f"r2_{ex['id']}")
         label = "2. Durchgang erledigt" + (f" (geplant {WEEKDAYS_SHORT[day.weekday()]} {day:%d.%m.})" if day else "")
         done_button(c2, label, bool(load_todos().get(key)), {"key": key, "module_id": module_id}, f"r2done_{ex['id']}")
+        _task_choices(cfg, module_id, ex)
     _feedback(module_id, ex, 2)
+
+
+def _task_choices(cfg: dict, module_id: str, ex: dict) -> None:
+    """Je Aufgabe: Analyse, Stufe im 1. Durchgang, Vorschlag und Auswahl (eigene Wahl = „von dir“)."""
+    import pandas as pd
+
+    from utils import second_round
+
+    data = load_module(module_id)
+    rows = second_round.rows(cfg, module_id, data, ex)
+    if not rows:
+        return
+    repeat = [r["task"] for r in rows if r["choice"] == "wiederholen"]
+    st.markdown(f"**Aufgaben** · wiederholen: {', '.join(repeat) or 'keine'}")
+    df = pd.DataFrame([{"Aufgabe": r["task"], "Analyse": r["analysis"] or "ohne Analyse",
+                        "1. Durchgang": r["stage"] or "–", "Vorschlag": r["reco"], "Auswahl": r["choice"],
+                        "Von dir": r["own"], "Grund": r["grund"]} for r in rows])
+    ver = st.session_state.get(f"r2t_ver_{ex['id']}", 0)
+    edited = st.data_editor(
+        df, hide_index=True, width="stretch", key=f"r2t_{ex['id']}_{ver}",
+        column_config={"Aufgabe": st.column_config.TextColumn(disabled=True),
+                       "Analyse": st.column_config.TextColumn(disabled=True),
+                       "1. Durchgang": st.column_config.TextColumn(disabled=True),
+                       "Vorschlag": st.column_config.TextColumn(disabled=True),
+                       "Auswahl": st.column_config.SelectboxColumn(options=list(second_round.CHOICES), required=True),
+                       "Von dir": st.column_config.CheckboxColumn(),
+                       "Grund": st.column_config.TextColumn(disabled=True, width="large")})
+    changed = False
+    for r, (_, new) in zip(rows, edited.iterrows()):
+        if r["own"] and not new["Von dir"]:
+            second_round.set_choice(module_id, ex, r["task"], None)
+            changed = True
+        elif new["Auswahl"] != r["choice"] or (new["Von dir"] and not r["own"]):
+            second_round.set_choice(module_id, ex, r["task"], new["Auswahl"])
+            changed = True
+    if changed:
+        st.session_state[f"r2t_ver_{ex['id']}"] = ver + 1
+        st.rerun()

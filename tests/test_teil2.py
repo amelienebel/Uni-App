@@ -601,3 +601,41 @@ def test_sheet_paste_rule_and_apply(monkeypatch):
     flags = mastery.peek(data, "v1m2")["exercise_flags"]
     assert {f["exercise_id"] for f in flags} == {ex["id"], ex["id"] + "#2"}
     assert not any(f["open"] for f in flags if f["exercise_id"] == ex["id"])
+
+
+def test_second_round_per_task(monkeypatch):
+    from utils import exam_prep, second_round, sessions, sheet_paste, storage, topics, units
+    from utils.config import get_module, load_config
+
+    sr = second_round
+    assert sr.recommend("überspringen", "unsicher") == "wiederholen"
+    assert sr.recommend("überspringen", "mittel") == "optional"
+    assert sr.recommend("wiederholen", "mittel") == "wiederholen"
+    assert sr.recommend("überspringen", "sicher") == "überspringen"
+    assert sr.recommend(None, None) == "optional"
+
+    cfg = load_config()
+    data = storage.load_module("mathe")
+    lec = {x["nr"]: x for x in sessions.lectures(cfg, "mathe", data)}[1]
+    data.setdefault("topics", {})[lec["id"]] = {"topics": [{"id": "t", "title": "T", "minitopics": [
+        {"id": "m1", "title": "A", "lecture_id": lec["id"]}]}]}
+    topics.ensure_numbers(data)
+    ex = units.all_units(cfg, get_module(cfg, "mathe"), data)[1][2]
+    nr = sheet_paste.sheet_nr(ex)
+    data["analysis_tasks"] = [{"blatt": nr, "aufgabe": "A1", "empfehlung": "wiederholen", "refs": []},
+                              {"blatt": nr, "aufgabe": "A2", "empfehlung": "überspringen", "refs": []},
+                              {"blatt": nr, "aufgabe": "A3", "empfehlung": "überspringen", "refs": []}]
+    sheet_paste.save_text("mathe", ex, 1, "Lief schlecht · A2 · [V1 MT 1] · x · Hilfe: Lösung\n"
+                                          "Ging so · A4 · [V1 MT 1] · y · Hilfe: Hinweis")
+    rows = {r["task"]: r for r in sr.rows(cfg, "mathe", data, ex)}
+    assert rows["A1"]["choice"] == "wiederholen" and rows["A2"]["choice"] == "wiederholen"
+    assert rows["A3"]["choice"] == "überspringen"
+    assert rows["A4"]["choice"] == "optional" and rows["A4"]["no_analysis"]
+    sr.set_choice("mathe", ex, "A3", "optional")
+    assert sr.split(cfg, "mathe", data, ex) == (["A1", "A2"], ["A3", "A4"], 4)
+    data["analysis_tasks"][2]["empfehlung"] = "wiederholen"          # neuer Import ändert eigene Wahl nicht
+    assert {r["task"]: r for r in sr.rows(cfg, "mathe", data, ex)}["A3"]["choice"] == "optional"
+    items = [it for it in exam_prep.module_items(cfg, "mathe", data) if it.get("unit_id") == ex["id"]]
+    assert [it.get("optional", False) for it in items] == [False, True]
+    assert items[0]["key"] == units.second_round_key(ex) and items[0]["title"].endswith("A1, A2")
+    assert items[0]["share"] == 0.5

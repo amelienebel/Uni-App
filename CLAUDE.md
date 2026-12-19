@@ -353,7 +353,13 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   tabelle der Analyse (`analysis_tasks`, `sheet_nr`); mit Einfügen keine große Haiku-Zuordnung mehr
   (`needs_exercise_mapping` False). Alte drei Felder nur noch lesend („Frühere Rückmeldung“). `task_stages` = Stufe je
   Aufgabe im 1. Durchgang (für 3.10).
-  Offen: Klausurprofil, Teilen, 2. Durchgang je Aufgabe.
+  2. Durchgang je Aufgabe (`utils/second_round.py`): Empfehlung aus `analysis_tasks` + Regel `recommend` (unsicher →
+  wiederholen, mittel → mind. optional, sicher → Analyse; ohne Analyse optional), eigene Wahl
+  data["second_round_tasks"][blatt][aufgabe] (Spalte „Von dir“ abwählen = zurück zum Vorschlag), Tabelle im Kasten
+  „2. Durchgang“. `exam_prep.module_items`: festes Item nur mit „wiederholen“-Aufgaben (Schlüssel wie bisher
+  `…:r2`, Dauer × Anteil `share`), „optional“ als `…:r2:opt` mit `optional: True` nur in Restzeit (nie überfällig,
+  zählt nicht in „Noch nötig“); ohne bekannte Aufgaben ganzes Blatt wie bisher.
+  Offen: Klausurprofil, Teilen.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

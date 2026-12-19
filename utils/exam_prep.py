@@ -18,7 +18,7 @@ import hashlib
 import json
 from datetime import date, datetime, time, timedelta
 
-from utils import calendar_feed, planner, units
+from utils import calendar_feed, planner, second_round, units
 from utils.config import get_module
 from utils.storage import (get_exam_date, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, semester_dates, today)
@@ -84,10 +84,22 @@ def module_items(cfg: dict, module_id: str, data: dict | None = None) -> list[di
         if not units.second_round_on(data, ex):
             continue
         first_due = planner.exercise_due(module, ex, schedule, breaks)
-        out.append({"key": units.second_round_key(ex), "module_id": module_id, "kind": "2. Durchgang",
-                    "title": f"{ex['title']} – 2. Durchgang", "short": f"{ex['title']} – 2. Durchgang",
-                    "chip": "2. Durchgang", "unit_id": ex["id"], "order": len(out),
-                    "start": max(SECOND_START, first_due + timedelta(days=1)), "deadline": last})
+        base = {"module_id": module_id, "kind": "2. Durchgang", "chip": "2. Durchgang", "unit_id": ex["id"],
+                "start": max(SECOND_START, first_due + timedelta(days=1)), "deadline": last}
+        parts = second_round.split(cfg, module_id, data, ex)
+        if parts is None:  # keine Aufgaben bekannt → ganzes Blatt wie bisher
+            out.append({**base, "key": units.second_round_key(ex), "title": f"{ex['title']} – 2. Durchgang",
+                        "short": f"{ex['title']} – 2. Durchgang", "order": len(out)})
+            continue
+        repeat, optional, total = parts
+        if repeat:  # nur „wiederholen“ fest einplanen, Dauer nach Anteil der Aufgaben
+            title = f"{ex['title']} – 2. Durchgang: {', '.join(repeat)}"
+            out.append({**base, "key": units.second_round_key(ex), "title": title, "short": title,
+                        "order": len(out), "share": len(repeat) / total, "tasks": repeat})
+        if optional:  # „optional“ nur bei Restzeit, nie überfällig
+            title = f"{ex['title']} – 2. Durchgang optional: {', '.join(optional)}"
+            out.append({**base, "key": units.second_round_key(ex) + ":opt", "title": title, "short": title,
+                        "order": len(out), "share": len(optional) / total, "tasks": optional, "optional": True})
     for i, title in enumerate((module.get("exam_prep") or {}).get("extra", []), start=1):
         out.append({"key": f"{module_id}:prep:x:{i}", "module_id": module_id, "kind": "Klausur-Extra",
                     "title": title, "short": title, "chip": "Klausur", "order": i,
@@ -214,6 +226,8 @@ def capacity(cfg: dict, first: date, last: date, state: dict | None = None, sett
 
 def _signature(cfg: dict, now: date, state: dict, settings: dict, entries: list[dict]) -> str:
     mods = {m["id"]: [load_module(m["id"]).get("second_round_off"), load_module(m["id"]).get("exam_prep"),
+                      load_module(m["id"]).get("second_round_tasks"), load_module(m["id"]).get("analysis_tasks"),
+                      {k: v.get("mapped_at") for k, v in (load_module(m["id"]).get("sheet_paste") or {}).items()},
                       len(load_module(m["id"]).get("documents", [])), str(get_exam_date(m["id"]))]
             for m in cfg["modules"]}
     raw = json.dumps([now.isoformat(), state, mods, len(entries), {k: settings.get(k) for k in (
@@ -235,11 +249,14 @@ def schedule(cfg: dict, now: date | None = None) -> dict:
     for it in all_items:
         it["done"] = bool(state.get(it["key"]))
         it["minutes"] = estimate(it["kind"], it["module_id"], entries, settings)[0]
-    open_items = [it for it in all_items if not it["done"]]
+        if it.get("share") is not None:
+            it["minutes"] = max(10, round(it["minutes"] * it["share"] / 5) * 5)
+    open_items = [it for it in all_items if not it["done"] and not it.get("optional")]
+    optional_items = [it for it in all_items if not it["done"] and it.get("optional")]
     result = {"days": {}, "items": all_items, "late": set(), "free": {}, "needed": {}, "source": "muster"}
-    if open_items:
+    if open_items or optional_items:
         first = now
-        last = max(it["deadline"] for it in open_items)
+        last = max(it["deadline"] for it in open_items + optional_items)
         free, _, source = capacity(cfg, first, last, state, settings, entries)
         result.update(free=dict(free), source=source)
         left = dict(free)
@@ -263,6 +280,12 @@ def schedule(cfg: dict, now: date | None = None) -> dict:
             result["late"].add(it["key"])
         for it in open_items:
             result["needed"][it["module_id"]] = result["needed"].get(it["module_id"], 0) + it["minutes"]
+        for it in sorted(optional_items, key=lambda x: (x["deadline"], x["order"])):  # nur in Restzeit
+            for day in sorted(left):
+                if it["start"] <= day <= it["deadline"] and left[day] >= it["minutes"]:
+                    result["days"][it["key"]] = day
+                    left[day] -= it["minutes"]
+                    break
     _cache.clear()
     _cache[sig] = result
     return result
@@ -293,7 +316,7 @@ def feasibility(cfg: dict) -> dict:
     plan = schedule(cfg)
     by_mod = {}
     for it in plan["items"]:
-        if it["done"]:
+        if it["done"] or it.get("optional"):
             continue
         m = by_mod.setdefault(it["module_id"], {"needed": 0, "late": 0, "finish": None})
         m["needed"] += it["minutes"]

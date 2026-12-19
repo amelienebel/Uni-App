@@ -27,6 +27,83 @@ def _apply_edits(module_id: str, key: str, rows: list[dict]) -> None:
     st.session_state[f"focus_ver_{module_id}"] = st.session_state.get(f"focus_ver_{module_id}", 0) + 1
 
 
+def _split_section(module_id: str, data: dict, lecs: list[dict]) -> None:
+    """Zu große Minithemen teilen: Vorschläge ohne KI, jede Teilung einzeln bestätigen."""
+    from utils import split
+
+    cands = split.candidates(data)
+    nr = {lec["id"]: lec["nr"] for lec in lecs}
+    with st.expander(f"Minithemen teilen ({len(cands)} Vorschläge)", icon=":material/call_split:"):
+        if msg := st.session_state.pop(f"split_msg_{module_id}", None):
+            st.success(msg)
+        show_all = st.toggle("Alle Minithemen zur Auswahl", key=f"split_all_{module_id}")
+        pool = [(m, split.reasons(data, m)) for m in topics.minitopics(data)] if show_all else cands
+        if not pool:
+            return
+        labels = {m["id"]: f"V{nr.get(m['lecture_id'], '?')} MT {topics.mt_nr(m)} · {m['title']}"
+                  + (f" ({', '.join(r)})" if r else "") for m, r in pool}
+        mt_id = st.selectbox("Minithema", list(labels), format_func=labels.get, key=f"split_mt_{module_id}")
+        mt = next(m for m, _ in pool if m["id"] == mt_id)
+        names = split.themes(data, mt)
+        if names:
+            st.markdown("**Zeilen in der Analyse:** " + " · ".join(names))
+        all_pages = "; ".join(topics.format_pages(s["pages"]) for s in split.norm_slides(mt) if s["pages"])
+        st.markdown(f"**Folien:** {all_pages or '–'}")
+        n = st.number_input("Anzahl Teile", 2, 6, value=len(split.default_parts(data, mt)),
+                            key=f"split_n_{module_id}_{mt_id}")
+        parts = split.default_parts(data, mt, int(n))
+        out = []
+        for i, part in enumerate(parts):
+            c1, c2 = st.columns([3, 2])
+            title = c1.text_input(f"Teil {i + 1}", part["title"], key=f"split_t_{module_id}_{mt_id}_{n}_{i}")
+            pages = "; ".join(topics.format_pages(s["pages"]) for s in part["slides"])
+            ptxt = c2.text_input("Folien", pages, key=f"split_p_{module_id}_{mt_id}_{n}_{i}")
+            out.append({"title": title, "slides": _parse_part_pages(mt, part, ptxt)})
+        if st.button("Teilen", key=f"split_go_{module_id}_{mt_id}", type="primary", icon=":material/call_split:",
+                     disabled=any(not p["title"].strip() for p in out)):
+            new = split.apply_split(module_id, mt_id, out)
+            st.session_state[f"split_msg_{module_id}"] = (
+                "Geteilt in " + ", ".join(f"MT {m['nr']}" for m in new) + ".")
+            st.rerun()
+
+
+def _parse_part_pages(mt: dict, part: dict, text: str) -> list[dict]:
+    """Folien eines Teils aus dem Feld lesen (gleiche Datei wie im Vorschlag; mehrere Dateien mit „;“)."""
+    from utils import split
+
+    docs = [s["doc_id"] for s in split.norm_slides(mt)] or [None]
+    chunks = [c for c in text.split(";")]
+    out = []
+    for i, chunk in enumerate(chunks):
+        pages = topics.parse_pages(chunk)
+        doc = (part["slides"][i]["doc_id"] if i < len(part["slides"]) else docs[min(i, len(docs) - 1)])
+        if pages:
+            out.append({"doc_id": doc, "pages": sorted(pages)})
+    return out
+
+
+def _profile_section(cfg: dict, module_id: str, data: dict) -> None:
+    """Klausurprofil aus der Analyse (entsteht sonst beim Erzeugen neuer Fragen)."""
+    from utils import question_bank
+
+    if not question_bank.profile_source(data):
+        return
+    stored = (data.get("exam_profile") or {}).get("text", "")
+    needs = question_bank.needs_profile(data)
+    with st.expander("Klausurprofil" + (" · veraltet" if stored and needs else ""), icon=":material/description:"):
+        if stored:
+            st.markdown(stored)
+        if needs and st.button("Klausurprofil erstellen", key=f"profile_{module_id}", icon=":material/auto_awesome:",
+                               disabled=not ai.is_available()):
+            with st.spinner("Erstelle das Klausurprofil …"):
+                try:
+                    question_bank.exam_profile(cfg, module_id, load_module(module_id))
+                except ai.AIError as exc:
+                    st.error(str(exc))
+                    return
+            st.rerun()
+
+
 def render(cfg: dict, module: dict, lecs: list[dict]) -> None:
     module_id = module["id"]
     data = load_module(module_id)
@@ -39,11 +116,13 @@ def render(cfg: dict, module: dict, lecs: list[dict]) -> None:
         if st.form_submit_button("Speichern", type="primary", icon=":material/save:"):
             focus.save_analysis(module_id, text)
             st.rerun()
+    _profile_section(cfg, module_id, data)
 
     mts = topics.minitopics(data)
     if not mts:
         return
     _import_section(cfg, module_id, data)
+    _split_section(module_id, load_module(module_id), lecs)
     data = load_module(module_id)
     if points.active(data):
         _priority_table(module_id, data, mts, lecs)
@@ -188,8 +267,9 @@ def _import_section(cfg: dict, module_id: str, data: dict) -> None:
         source = None
         if c1.button("Vorschau aus Word-Datei", key=f"aimp_go_{module_id}", disabled=up is None, width="stretch",
                      type="primary"):
-            tables, _ = analysis_import.docx_tables(up.getvalue())
+            tables, prose = analysis_import.docx_tables(up.getvalue())
             source = analysis_import.classify(tables)
+            source["prose"] = prose
         if c2.button("Vorschau aus dem Textfeld", key=f"aimp_txt_{module_id}", width="stretch",
                      disabled=not focus.analysis(data).get("text", "").strip()):
             source = analysis_import.classify(analysis_import.text_tables(focus.analysis(data).get("text", "")))

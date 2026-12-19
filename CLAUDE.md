@@ -342,7 +342,7 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   geändert“; Filter + Vorlesung; Alle/keine/sichtbare auswählen; Priorität für markierte Zeilen. `apply`: je MT die
   geltende Zeile, `analysis` = Wert der Analyse, in der Vorschau geänderte Prio → `own` (ein späterer Import ändert sie
   nie), unveränderte Analyse-Prio wird beim nächsten Import aktualisiert.
-- **E3b (in Arbeit):** Nacharbeit ohne KI (`nacharbeit.parse`/`apply_parsed`: `[MT n · Folie …]` unter den
+- **E3b (fertig):** Nacharbeit ohne KI (`nacharbeit.parse`/`apply_parsed`: `[MT n · Folie …]` unter den
   Überschriften, Nummern der Vorlesung; Vorschau mit Stufe/MT änderbar, Entwurf `draft` bis „Änderungen speichern“,
   dann `edits`; Zeilen ohne Nummer werden gezeigt, nicht geraten; `map_summary` (Haiku) bleibt ungenutzt; NICHT
   GESCHAFFT = `offen`, keine Punkte, graue Pille „nicht bearbeitet“ `mastery.not_worked`, CSS `mt-nb`).
@@ -359,7 +359,14 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   „2. Durchgang“. `exam_prep.module_items`: festes Item nur mit „wiederholen“-Aufgaben (Schlüssel wie bisher
   `…:r2`, Dauer × Anteil `share`), „optional“ als `…:r2:opt` mit `optional: True` nur in Restzeit (nie überfällig,
   zählt nicht in „Noch nötig“); ohne bekannte Aufgaben ganzes Blatt wie bisher.
-  Offen: Klausurprofil, Teilen.
+  Klausurprofil (`question_bank.exam_profile`, Haiku, max. ~800 Wörter mit „Typische Fallen“): Quelle = Fließtext
+  der importierten Word-Datei (data["analysis_prose"]) oder Textfeld „Analyse“; neu nur bei geänderter Prüfsumme
+  (data["exam_profile"]), beim Erzeugen neuer Fragen im Systemprompt (`PROFILE_RULE`); Aufklapper „Klausurprofil“
+  im Reiter Priorität. Teilen (`utils/split.py`): Vorschläge ohne KI (> 8 Folien oder ≥ 2 Analyse-Zeilen,
+  `priority[mt]["themes"]` beim Import), Aufklapper „Minithemen teilen“ (Teile, Titel, Folien), Backup
+  `vor-teilen-…`, Teile „12a/12b“ direkt hinter dem Original mit Kopie von Wissensstand/Priorität, Original
+  ausgeblendet (`split_into`, Fragen bleiben), `points.status` des Originals = sicher erst, wenn alle Teile sicher.
+  Zusammenlegen kommt später.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

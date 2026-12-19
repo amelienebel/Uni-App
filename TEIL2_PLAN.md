@@ -246,7 +246,7 @@ bleibt im Feld.
 dem Titel des Ziel-Minithemas, damit du prüfen kannst, ob es passt. Weil ich deine Analyse und die Mathe-Minithemen
 nicht sehe, brauche ich ein Beispiel → F19.
 
-### 3.5 Klausurprofil (einmal je Modul)
+### 3.5 Klausurprofil (einmal je Modul) – umgesetzt 19.12.
 Haiku verdichtet den Prosa-Teil der Analyse (Aufbau der Klausur, typische Fallen, Widersprüche) zu einem Profil von
 höchstens ca. 800 Wörtern, mit einer Liste „typische Fallen“. Es wird nur neu erstellt, wenn sich der Text ändert
 (Prüfsumme). Neue Fragen bekommen das Profil statt des ganzen Analysetexts mit. Die typischen Fallen dienen als
@@ -259,7 +259,7 @@ Vorlage für falsche Aussagen. Das bisherige Stilprofil aus Altklausuren und Bl�
 - Hat ein Modul Blöcke, wird erst ein Block gewählt (Gewicht = Anteil × mittlere Lücke seiner Minithemen), dann ein
   Minithema darin (Faktor × Lücke). Ohne Blöcke gilt die Formel aus Etappe 2.
 
-### 3.7 Zu große Minithemen teilen
+### 3.7 Zu große Minithemen teilen – umgesetzt 19.12. (ohne KI-Prüfung)
 - Vorschlag ohne KI zuerst: Minithemen mit vielen Folien (z. B. mehr als 8) oder mit mehreren Teilthemen aus der
   Analyse gelten als „zu groß“, solche mit einer halben Folie als „zu klein“.
 - Optional eine einmalige KI-Prüfung je Modul (Haiku: Titel, Kurzinhalt und Folienanzahl aller Minithemen).
@@ -268,7 +268,7 @@ Vorlage für falsche Aussagen. Das bisherige Stilprofil aus Altklausuren und Bl�
   wird ausgeblendet (nicht gelöscht) und gilt als sicher, wenn alle Teile sicher sind. Alte Fragen bleiben beim
   Original gespeichert, die Teile bekommen bei Bedarf neue Fragen. Zusammenlegen ist optional und kommt später.
 
-### 3.8 Nacharbeit / Vorbereiten einfügen (ohne KI)
+### 3.8 Nacharbeit / Vorbereiten einfügen (ohne KI) – umgesetzt 19.12.
 - Die App liest die Zeilen `[MT n · Folie X–Y]` unter SICHER / WACKELIG / NICHT VERSTANDEN / NICHT GESCHAFFT selbst.
   Die Nummern gelten für die Vorlesung, bei der du einfügst. Haiku wird dafür nicht mehr gebraucht. Nur Zeilen ohne
   lesbare MT-Nummer werden gezeigt und nicht geraten.
@@ -277,7 +277,7 @@ Vorlage für falsche Aussagen. Das bisherige Stilprofil aus Altklausuren und Bl�
   „nicht bearbeitet“, im Quiz wird es wie ein neues Thema bevorzugt, bis die erste Antwort kommt.
 - Minithemen der Vorlesung, die in der Zusammenfassung gar nicht vorkommen, stehen grau darunter (wie heute).
 
-### 3.9 Übungsblatt einfügen
+### 3.9 Übungsblatt einfügen – umgesetzt 19.12.
 - Neues Einfügefeld auf der Übungsseite, für den 1. und den 2. Durchgang getrennt. Die drei alten Felder bleiben
   gespeichert und werden darunter zum Lesen angezeigt → F22.
 - Zeilen mit „Lief gut / Ging so / Lief schlecht“, Aufgabe, `[V2 MT 45, V7 MT 3]`, Thema/Fehler, Grund, Hilfe. Die
@@ -293,7 +293,7 @@ Vorlage für falsche Aussagen. Das bisherige Stilprofil aus Altklausuren und Bl�
   Punkte ein. Die alten Texte bleiben sichtbar. Für die Einstufung im 2. Durchgang bekommt jede Aufgabe die
   schwächste Stufe der Minithemen, die laut alter Zuordnung in ihr vorkamen.
 
-### 3.10 Zweiter Durchgang je Aufgabe
+### 3.10 Zweiter Durchgang je Aufgabe – umgesetzt 19.12.
 - Empfehlung je Aufgabe aus der Aufgabentabelle (wiederholen / optional / überspringen). Feste Regel mit deiner
   Bewertung aus dem 1. Durchgang: unsicher → „wiederholen“, mittel → mindestens „optional“, sicher → Empfehlung der
   Analyse. Aufgaben ohne Analyse: „optional“ mit Etikett „ohne Analyse“.

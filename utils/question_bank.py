@@ -55,6 +55,57 @@ def minutes(q: dict) -> float:
 
 
 # ---------------------------------------------------------------------------
+# Klausurprofil aus der Analyse der Nutzerin (Teil 2, Etappe 3.5)
+# ---------------------------------------------------------------------------
+
+PROFILE_PROMPT = """Verdichte die Klausur-Analyse des Moduls „{module}“ unten zu einem Klausurprofil (höchstens ~800
+Wörter) für das Schreiben neuer, klausurnaher Übungsfragen: Aufbau der Klausur (Aufgabenarten, Punkte, Zeit),
+worauf es ankommt, Widersprüche/Besonderheiten zwischen den Klausuren. Schließe mit einer Liste
+„Typische Fallen:“ (je Zeile eine konkrete Falle bzw. ein typischer Fehler, aus dem man falsche Antwortoptionen
+bauen kann). Nur was in der Analyse steht, nichts erfinden.
+
+<analyse>
+{text}
+</analyse>"""
+PROFILE_RULE = """
+Klausurprofil (unten, aus der Analyse der Studentin): Richte Fragen an Aufbau und Schwerpunkten der echten Klausur
+aus. Nutze die „Typischen Fallen“ als Vorlage für plausible falsche Antwortoptionen."""
+PROFILE_CHARS = 60000
+
+
+def profile_source(data: dict) -> str:
+    """Analyse-Text fürs Klausurprofil: Fließtext der importierten Word-Datei, sonst das Textfeld „Analyse“."""
+    prose = ((data.get("analysis_prose") or {}).get("text") or "").strip()
+    return prose or ((data.get("focus_analysis") or {}).get("text") or "").strip()
+
+
+def _hash(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def needs_profile(data: dict) -> bool:
+    src = profile_source(data)
+    return bool(src) and (data.get("exam_profile") or {}).get("hash") != _hash(src)
+
+
+def exam_profile(cfg: dict, module_id: str, data: dict, create: bool = True) -> str:
+    """Klausurprofil (Haiku, einmal je Modul; neu nur, wenn sich der Analyse-Text ändert)."""
+    src = profile_source(data)
+    stored = data.get("exam_profile") or {}
+    if not src:
+        return ""
+    if stored.get("hash") == _hash(src) or not create or not ai.is_available():
+        return stored.get("text", "")  # bis zur Neuerstellung gilt das vorige Profil
+    text = ai.complete(PROFILE_PROMPT.format(module=get_module(cfg, module_id)["name"], text=src[:PROFILE_CHARS]),
+                       max_tokens=3000, effort="low", task="summary")
+    data["exam_profile"] = {"hash": _hash(src), "text": text.strip(), "created_at": now_iso()}
+    save_module(module_id)
+    return text.strip()
+
+
+# ---------------------------------------------------------------------------
 # Klausurstil-Profil
 # ---------------------------------------------------------------------------
 
@@ -446,6 +497,12 @@ def generate(cfg: dict, module_id: str, requests: list[dict], settings: dict, le
                                                      + [x for r in requests for x in r.get("extra") or []]))
     # Regeln + Stilprofil im Systemprompt: bleibt je Modul gleich und wird deshalb gecacht
     system = QUESTIONS_SYSTEM + MULTI_RULE + f"\n\n<klausurstil_profil>\n{style}\n</klausurstil_profil>"
+    try:
+        profile = exam_profile(cfg, module_id, data)
+    except ai.AIError:
+        profile = (data.get("exam_profile") or {}).get("text", "")
+    if profile:
+        system += PROFILE_RULE + f"\n<klausurprofil>\n{profile}\n</klausurprofil>"
     result = ai.complete_json(prompt, QUESTIONS_SCHEMA, system=system, max_tokens=48000, task="questions")
     by_req: dict[int, dict] = {}
     for q in result.get("questions", []):

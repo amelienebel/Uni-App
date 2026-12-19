@@ -639,3 +639,47 @@ def test_second_round_per_task(monkeypatch):
     assert [it.get("optional", False) for it in items] == [False, True]
     assert items[0]["key"] == units.second_round_key(ex) and items[0]["title"].endswith("A1, A2")
     assert items[0]["share"] == 0.5
+
+
+def test_split_minitopic_and_exam_profile(monkeypatch):
+    from utils import mastery, points, question_bank, split, storage, topics
+
+    data = storage.load_module("mathe")
+    data.setdefault("topics", {})["vl1"] = {"topics": [{"id": "t", "title": "T", "minitopics": [
+        {"id": "big", "title": "Groß", "lecture_id": "vl1", "slides": [{"doc_id": "d", "pages": list(range(1, 11))}]},
+        {"id": "small", "title": "Klein", "lecture_id": "vl1", "slides": [{"doc_id": "d", "pages": [11]}]}]}]}
+    topics.ensure_numbers(data)
+    data["mastery"] = {"big": {"history": [{"date": "2026-12-01", "source": "training", "question_id": "q",
+                                            "level": "sc", "correct": True, "self": "einfach", "hints": 0}]}}
+    data["priority"] = {"big": {"analysis": "1", "themes": ["Teil A", "Teil B"]}}
+    cands = split.candidates(data)
+    assert [m["id"] for m, _ in cands] == ["big"] and "10 Folien" in cands[0][1]
+    parts = split.default_parts(data, cands[0][0])
+    assert [p["title"] for p in parts] == ["Teil A", "Teil B"]
+    assert parts[0]["slides"][0]["pages"] == [1, 2, 3, 4, 5]
+    storage.save_module("mathe")
+    new = split.apply_split("mathe", "big", parts)
+    data = storage.load_module("mathe")
+    assert [m["nr"] for m in new] == ["1a", "1b"]
+    visible = [m["id"] for m in topics.minitopics(data, "vl1")]
+    assert "big" not in visible and visible[:2] == [m["id"] for m in new]
+    orig = next(m for m in topics.minitopics(data, "vl1", include_excluded=True) if m["id"] == "big")
+    assert orig["excluded"] and orig["split_into"] == [m["id"] for m in new]
+    assert mastery.peek(data, new[0]["id"])["history"] == data["mastery"]["big"]["history"]
+    assert data["priority"][new[1]["id"]]["analysis"] == "1"
+    assert topics.by_nr(data, "vl1")["1b"]["id"] == new[1]["id"]
+    assert not topics.ensure_numbers(data)                        # Buchstaben-Nummern bleiben
+    assert points.status(data, orig) == points.status(data, new[0])
+    # Klausurprofil: nur bei geändertem Text neu
+    calls = []
+    monkeypatch.setattr(question_bank.ai, "is_available", lambda: True)
+    monkeypatch.setattr(question_bank.ai, "complete", lambda *a, **k: calls.append(1) or "Profil\\nTypische Fallen:")
+    assert question_bank.exam_profile({"modules": [{"id": "mathe", "name": "Mathe"}]}, "mathe", data) == ""
+    data["analysis_prose"] = {"text": "Klausur: 10 Aufgaben"}
+    cfg = {"modules": [{"id": "mathe", "name": "Mathe"}]}
+    assert question_bank.needs_profile(data)
+    question_bank.exam_profile(cfg, "mathe", data)
+    question_bank.exam_profile(cfg, "mathe", data)
+    assert len(calls) == 1 and not question_bank.needs_profile(data)
+    data["analysis_prose"]["text"] = "neu"
+    assert question_bank.needs_profile(data)

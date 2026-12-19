@@ -237,7 +237,7 @@ def preview(cfg: dict, module_id: str, data: dict, tables: dict[str, list[list[s
                       "beleg": cells[6].strip()})
     not_analysed = sorted(nr for nr, lec in lecs.items() if nr not in analysed and topics.minitopics(data, lec["id"]))
     return {"items": items, "unreadable": unreadable, "blocks": blocks, "tasks": tasks, "analysed": analysed,
-            "not_analysed": not_analysed, "created_at": now_iso()}
+            "not_analysed": not_analysed, "created_at": now_iso(), "prose": tables.get("prose") or ""}
 
 
 def default_take(item: dict) -> bool:
@@ -326,13 +326,20 @@ def apply(module_id: str, draft: dict, with_blocks: bool = True) -> int:
     store = data.setdefault("priority", {})
     stamp = now_iso()
     n = 0
-    for r in rows(draft, data):
+    all_rows = rows(draft, data)
+    themes: dict[str, list[str]] = {}  # alle Teilthemen/Namen je Minithema (Hinweis „zu groß“ beim Teilen)
+    for r in all_rows:
+        if r["take"] and r["mt_now"] and not r["ignored"]:
+            t = r.get("analysis_name") or r.get("teilthema")
+            if t and t not in themes.setdefault(r["mt_now"], []):
+                themes[r["mt_now"]].append(t)
+    for r in all_rows:
         if not (r["take"] and r["wins"]):
             continue
         entry = store.setdefault(r["mt_now"], {})
         entry.update({"analysis": r["prio"], "source": "analyse", "block": r["block_now"], "teilthema": r["teilthema"],
                       "beleg": r["beleg"], "analysis_name": r["analysis_name"], "from_block": r["status"] == "block",
-                      "imported_at": stamp})
+                      "imported_at": stamp, "themes": themes.get(r["mt_now"], [])})
         if r["prio_changed"]:
             entry.update({"own": r["prio_now"], "own_from_import": stamp})
         n += 1
@@ -341,6 +348,8 @@ def apply(module_id: str, draft: dict, with_blocks: bool = True) -> int:
         data["blocks"] = pv["blocks"]
     if pv["tasks"]:
         data["analysis_tasks"] = pv["tasks"]
+    if (pv.get("prose") or "").strip():  # Fließtext der Word-Datei → Klausurprofil (question_bank.exam_profile)
+        data["analysis_prose"] = {"text": pv["prose"], "updated_at": stamp}
     data.setdefault("analysis_imports", []).append({"at": stamp, "taken": n, "items": len(pv["items"])})
     data.pop("analysis_draft", None)
     save_module(module_id)

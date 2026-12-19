@@ -191,6 +191,15 @@ def asked(data: dict, mt: dict) -> bool:
 def status(data: dict, mt: dict, cfg: dict | None = None) -> str:
     """neu / unsicher (0–1) / wird sicher (2 bis unter dem Ziel) / sicher (ab dem Ziel)."""
     cfg = cfg or config()
+    if mt.get("split_into"):  # geteiltes Original: sicher erst, wenn alle Teile sicher sind
+        from utils import split
+
+        parts = split.parts_of(data, mt)
+        if parts:
+            order = ["neu", "unsicher", "wird sicher", "sicher"]
+            states = [status(data, p, cfg) for p in parts]
+            return "sicher" if all(x == "sicher" for x in states) else min(
+                (x for x in states if x != "sicher"), key=order.index)
     if not events(data, mt["id"]):
         return "neu"
     p = points(data, mt, cfg=cfg)

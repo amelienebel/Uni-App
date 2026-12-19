@@ -6,12 +6,12 @@ from datetime import date
 
 import streamlit as st
 
-from utils import scheduler, timelog
+from utils import dayplan, scheduler, timelog
 from utils.config import WEEKDAYS_SHORT, get_module
-from utils.storage import load_todos
 from views.common import is_mobile, kind_badge, open_todo
 
-TYPE_ICON = {"lecture": "school", "event": "event", "exam": "history_edu", "quiz": "quiz", "block": "schedule"}
+TYPE_ICON = {"lecture": "school", "event": "event", "exam": "history_edu", "quiz": "quiz", "block": "schedule",
+             "pause": "coffee"}
 
 
 def _move(key: str, wkey: str) -> None:
@@ -23,13 +23,17 @@ def _move(key: str, wkey: str) -> None:
 def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
     mid = e.get("module_id")
     short = get_module(cfg, mid)["short"] if mid and mid in {m["id"] for m in cfg["modules"]} else ""
-    box = f"calblk_{mid}_{wkey}" if mid else f"calblk_none_{wkey}"
+    box = f"calblk_{mid}_{wkey}" if mid else f"calblk_{'pause' if e['type'] == 'pause' else 'none'}_{wkey}"
     with st.container(border=True, key=box):
         times = f"{e['start']:%H:%M}–{e['end']:%H:%M}"
         title = e["title"] + (f" ({e['part']})" if e.get("part") else "")
         head = f":material/{TYPE_ICON[e['type']]}: **{times}**"
         st.markdown(f":red[{head}]" if e.get("late") else head)
         st.markdown(f"{'**' + short + '** · ' if short else ''}{title}")
+        if e.get("todo") and e["todo"].get("due"):
+            due = f"fällig {e['todo']['due']:%d.%m.}"
+            st.markdown(f":red[{due}]" if e.get("late") else f"<span class='small-muted'>{due}</span>",
+                        unsafe_allow_html=True)
         t = e.get("todo")
         if not t:
             return
@@ -47,9 +51,8 @@ def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
                       on_click=scheduler.unpin, args=(t["key"],))
 
 
-def render(cfg: dict, monday: date, todos: list[dict], now: date) -> None:
-    prio = load_todos().get("_prio") or {}
-    plan = scheduler.week_plan(cfg, monday, todos, now, prio)
+def render(cfg: dict, monday: date, todos: list[dict] | None = None, now: date | None = None) -> None:
+    plan = dayplan.week(cfg, monday)
     days = list(plan["days"])
     st.subheader(":material/calendar_view_week: Kalender")
     if plan["source"].startswith("fehler"):
@@ -70,6 +73,7 @@ def render(cfg: dict, monday: date, todos: list[dict], now: date) -> None:
                       for m in cfg["modules"])
     st.markdown("<style>.st-key-calgrid p, .st-key-calgrid span {font-size: 0.8rem; line-height: 1.3;} "
                 "[class*='st-key-calblk_'] {padding: 6px 8px; gap: 4px;} "
+                "[class*='st-key-calblk_pause_'] {opacity: 0.55; background: rgba(128,128,128,0.12);} "
                 f"{colors}</style>", unsafe_allow_html=True)
     grid = st.container(key="calgrid")
     if is_mobile():

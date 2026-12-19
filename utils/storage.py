@@ -84,8 +84,12 @@ def _read_json(path: Path, default):
         return copy.deepcopy(default)
 
 
+WRITES = [0]  # Zähler aller Speichervorgänge (Tagesplan rechnet nach jeder Änderung neu)
+
+
 def _write_json(path: Path, data) -> None:
     """Atomares Schreiben: erst in eine temporäre Datei, dann ersetzen."""
+    WRITES[0] += 1
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
     try:
@@ -171,15 +175,25 @@ def room_label(room: str) -> str:
     return "Audimax" if re.search(r"audi\s*max", room or "", re.IGNORECASE) else (room or "")
 
 
+_EXAM_CFG: dict = {}
+
+
+def _config_exam_dates() -> dict:
+    """Klausurtermine aus config.json, neu gelesen nur, wenn sich die Datei ändert (wird sehr oft gebraucht)."""
+    from utils.config import CONFIG_PATH
+
+    mtime = _mtime(CONFIG_PATH)
+    if _EXAM_CFG.get("mtime") != mtime:
+        _EXAM_CFG.update(mtime=mtime, dates={m["id"]: m.get("exam_date") for m in load_config()["modules"]})
+    return _EXAM_CFG["dates"]
+
+
 def get_exam_date(module_id: str) -> date | None:
     """Klausurtermin aus den Einstellungen, sonst Vorgabe aus config.json (Feld exam_date)."""
     entry = load_settings().get("exam_dates", {}).get(module_id) or {}
     value = entry.get("date")
     if not value:
-        try:
-            value = get_module(load_config(), module_id).get("exam_date")
-        except KeyError:
-            value = None
+        value = _config_exam_dates().get(module_id)
     if value:
         try:
             return date.fromisoformat(value)

@@ -7,13 +7,13 @@ from datetime import timedelta
 
 import streamlit as st
 
-from utils import exam_plan, mastery, notify, planner, timelog
+from utils import dayplan, exam_plan, mastery, notify, planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, planning_end, semester_dates, today)
 from views import cards_center
-from views.common import open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
+from views.common import today_button, open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
 
 
 def _safe(text: str) -> str:
@@ -33,18 +33,25 @@ def _todo_row(cfg: dict, t: dict, modules_data: dict, state: dict, now, with_kin
     key = f"today_{t['key']}"
     st.session_state[key] = planner.todo_done(t, modules_data, state)
     with st.container(key=f"tdrow_{module['id']}_today_{_safe(t['key'])}"):
-        c0, c1, c2, c3, c4, c5 = st.columns([0.5, 8, 3, 0.8, 0.8, 0.8], vertical_alignment="center")
+        c0, c1, c2, c3, c4, c5, c6 = st.columns([0.5, 8, 3, 0.8, 0.8, 0.8, 0.8], vertical_alignment="center")
         c0.checkbox("Erledigt", key=key, on_change=toggle_todo, args=(t, key), label_visibility="collapsed")
         c1.button(f"**{module['short']}** · " + (f"{kind_icon(t.get('label') or t['kind'])} " if with_kind else "") + todo_text(t),
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
                   help=t["title"])
-        c2.caption(planner.format_due(t["due"], now))
+        due = ("fällig " if t.get("planned") or t.get("late") else "") + planner.format_due(t["due"], now)
+        if t.get("planned"):
+            due += f" · geplant {t['planned']:%d.%m.}"
+        if t.get("moved"):
+            due += " · von heute verschoben"
+        c2.markdown(f":red[{due}]" if t.get("late") else f"<span class='small-muted'>{due}</span>",
+                    unsafe_allow_html=True)
         if t.get("custom"):
             c2.button("", key=f"del_{key}", icon=":material/delete:", type="tertiary", help="Löschen",
                       on_click=delete_custom_todo, args=(t["key"],))
         prio_button(c3, t["key"], key)
         park_button(c4, t, key, now)
         timer_button(c5, t, key)
+        today_button(c6, t, key, now)
 
 
 def render(cfg: dict) -> None:
@@ -71,19 +78,32 @@ def render(cfg: dict) -> None:
         todos += planner.generate_todos(cfg, modules_data, schedule, planner.monday_of(after), sem_start,
                                         sem_end, load_settings()["learning"], breaks)
     todos += planner.custom_todos(state, end=after)
-    seen, open_todos, parked, next_day, day_after = set(), [], [], [], []
+    plan = dayplan.plan(cfg)
+    todos += plan["all_todos"]  # alles Eingeplante, auch mit späterer Frist
+    seen, open_todos, parked, next_day, day_after, later = set(), [], [], [], [], []
     for t in todos:
         if t["key"] in seen or t["kind"] in ("Wiederholung", "Klausurvorbereitung"):
             continue
         seen.add(t["key"])
         if planner.todo_done(t, modules_data, state):
             continue
-        if t["due"] <= now:
-            (parked if planner.is_parked(state, t["key"]) else open_todos).append(t)
-        elif t["due"] == tomorrow:
+        if planner.is_parked(state, t["key"]):
+            if t["due"] <= now:
+                parked.append(t)
+            continue
+        if t["key"] in plan["late"]:
+            t = {**t, "late": True}
+        if t["key"] in plan["moved"]:
+            t = {**t, "moved": True}
+        day = dayplan.planned_day(plan, t)
+        if day <= now:
+            open_todos.append(t)
+        elif day == tomorrow:
             next_day.append(t)
-        elif t["due"] == after:
+        elif day == after:
             day_after.append(t)
+        elif t["due"] <= now:
+            later.append({**t, "planned": day})
     open_todos.sort(key=lambda t: (t["due"], t["module_id"] or "", t.get("step", 9)))
     new_min = int(load_settings()["learning"].get("new_per_day", sr.DEFAULT_NEW_PER_DAY))
     card_plan = {mid: sr.daily_plan(d["cards"], days_until_exam(mid), new_min) for mid, d in modules_data.items()}
@@ -145,7 +165,8 @@ def render(cfg: dict) -> None:
             group_header(name, len(items))
             for t in items:
                 _todo_row(cfg, t, modules_data, state, now, with_kind=name == NEXT_GROUP)
-        for title, items_of_day in (("Morgen", next_day), ("Übermorgen", day_after)):
+        later.sort(key=lambda t: (t["planned"], t["due"]))
+        for title, items_of_day in (("Morgen", next_day), ("Übermorgen", day_after), ("Später", later)):
             if not items_of_day:
                 continue
             st.subheader(f":material/event_upcoming: {title}")

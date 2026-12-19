@@ -6,16 +6,11 @@ To-dos je Modul:
 - Zusatz-To-dos aus config.json (module["exam_prep"]["extra"]),
 Altklausuren und Zusatz-To-dos ab 26.01.2027. Alles muss bis zum Tag vor der Klausur fertig sein.
 
-Verteilung (`schedule`): Tag für Tag ab heute; frei ist die Lernzeit (Apple-Kalender bzw. Wochenmuster) ohne
-Vorlesungen/feste Termine, ohne die tägliche Quiz-Zeit und ohne die regulären To-dos (Nacharbeit, Blätter), die an
-diesem Tag fällig sind. Wer zuerst Klausur hat, kommt zuerst dran (früheste Frist zuerst). Dauer je To-do aus der
-Zeiterfassung (Mittel der letzten Einträge derselben Art, möglichst desselben Moduls), sonst Startwert.
+Verteilung (`schedule`): kommt aus dem gemeinsamen Tagesplan (`utils/dayplan.py`, Teil 2 Etappe 4).
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
 from datetime import date, datetime, time, timedelta
 
 from utils import calendar_feed, planner, second_round, units
@@ -34,7 +29,6 @@ DURATION_LABELS = {"Nacharbeit": "Nacharbeit (inkl. Upload)", "Übungsblatt": "�
                    "2. Durchgang": "2. Durchgang Übungsblatt", "Altklausur": "Altklausur",
                    "Klausur-Extra": "Zusatz-To-do Klausur", "Eigenes": "Eigenes To-do"}
 _RANK = {"2. Durchgang": 0, "Klausur-Extra": 1, "Altklausur": 2}
-_cache: dict[str, dict] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -224,70 +218,33 @@ def capacity(cfg: dict, first: date, last: date, state: dict | None = None, sett
 # Verteilung
 # ---------------------------------------------------------------------------
 
-def _signature(cfg: dict, now: date, state: dict, settings: dict, entries: list[dict]) -> str:
-    mods = {m["id"]: [load_module(m["id"]).get("second_round_off"), load_module(m["id"]).get("exam_prep"),
-                      load_module(m["id"]).get("second_round_tasks"), load_module(m["id"]).get("analysis_tasks"),
-                      {k: v.get("mapped_at") for k, v in (load_module(m["id"]).get("sheet_paste") or {}).items()},
-                      len(load_module(m["id"]).get("documents", [])), str(get_exam_date(m["id"]))]
-            for m in cfg["modules"]}
-    raw = json.dumps([now.isoformat(), state, mods, len(entries), {k: settings.get(k) for k in (
-        "calendar_url", "study_times", "duration_defaults", "event_choices", "exam_dates", "schedule")}],
-        sort_keys=True, default=str)
-    return hashlib.sha256(raw.encode()).hexdigest()
-
-
 def schedule(cfg: dict, now: date | None = None) -> dict:
     """{"days": {key: Tag}, "items": [...], "late": {key}, "free": {Tag: Min.}, "needed": {modul: Min.},
-    "source": Lernzeit-Quelle}. Erledigte To-dos stehen in items mit done=True und ohne Tag."""
+    "source": Lernzeit-Quelle}. Erledigte To-dos stehen in items mit done=True und ohne Tag.
+    Die Tage kommen aus dem gemeinsamen Tagesplan (`dayplan`, Teil 2 Etappe 4)."""
+    from utils import dayplan, timelog
+
     now = now or today()
-    state, settings = load_todos(), load_settings()
-    entries = load_extra("timelog").get("entries", [])
-    sig = _signature(cfg, now, state, settings, entries)
-    if sig in _cache:
-        return _cache[sig]
-    all_items = items(cfg)
+    clock = timelog.now()
+    p = dayplan.plan(cfg, clock if clock.date() == now else datetime.combine(now, time(0, 0)))
+    state = load_todos()
+    all_items = p["prep"]
     for it in all_items:
         it["done"] = bool(state.get(it["key"]))
-        it["minutes"] = estimate(it["kind"], it["module_id"], entries, settings)[0]
-        if it.get("share") is not None:
-            it["minutes"] = max(10, round(it["minutes"] * it["share"] / 5) * 5)
-    open_items = [it for it in all_items if not it["done"] and not it.get("optional")]
-    optional_items = [it for it in all_items if not it["done"] and it.get("optional")]
-    result = {"days": {}, "items": all_items, "late": set(), "free": {}, "needed": {}, "source": "muster"}
-    if open_items or optional_items:
-        first = now
-        last = max(it["deadline"] for it in open_items + optional_items)
-        free, _, source = capacity(cfg, first, last, state, settings, entries)
-        result.update(free=dict(free), source=source)
-        left = dict(free)
-        pending = sorted(open_items, key=lambda it: (it["deadline"], _RANK[it["kind"]], it["order"]))
-        d = first
-        while pending and d <= last:
-            for it in [x for x in pending if x["deadline"] < d]:  # passt nicht mehr vor die Frist
-                result["days"][it["key"]] = max(it["deadline"], now)
-                result["late"].add(it["key"])
-                pending.remove(it)
-            for it in list(pending):
-                if it["start"] > d or left.get(d, 0) <= 0:
-                    continue
-                if left[d] >= it["minutes"] * 0.5:
-                    result["days"][it["key"]] = d
-                    left[d] -= it["minutes"]
-                    pending.remove(it)
-            d += timedelta(days=1)
-        for it in pending:
-            result["days"][it["key"]] = max(it["deadline"], now)
+    result = {"days": {}, "items": all_items, "late": set(), "free": dict(p["free_minutes"]), "needed": {},
+              "source": p["source"]}
+    for it in all_items:
+        if it["done"]:
+            continue
+        day = p["day_of"].get(it["key"])
+        if it.get("optional"):
+            if day is not None:
+                result["days"][it["key"]] = day
+            continue
+        result["needed"][it["module_id"]] = result["needed"].get(it["module_id"], 0) + it["minutes"]
+        if day is None or it["key"] in p["late"]:
             result["late"].add(it["key"])
-        for it in open_items:
-            result["needed"][it["module_id"]] = result["needed"].get(it["module_id"], 0) + it["minutes"]
-        for it in sorted(optional_items, key=lambda x: (x["deadline"], x["order"])):  # nur in Restzeit
-            for day in sorted(left):
-                if it["start"] <= day <= it["deadline"] and left[day] >= it["minutes"]:
-                    result["days"][it["key"]] = day
-                    left[day] -= it["minutes"]
-                    break
-    _cache.clear()
-    _cache[sig] = result
+        result["days"][it["key"]] = day if day is not None else max(it["deadline"], now)
     return result
 
 

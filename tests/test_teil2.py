@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import json
 import shutil
 from datetime import date
@@ -746,3 +748,115 @@ def test_partial_analysis_import():
     d2["update_profile"] = True
     ai_.apply("mathe", d2)
     assert load_module("mathe")["analysis_prose"]["text"] == "Nur V2"
+
+
+# ---------------------------------------------------------------------------
+# Etappe 4: Tagesplan
+# ---------------------------------------------------------------------------
+
+def _dp_items(specs, day):
+    from utils.dayplan import Item
+
+    return [Item(k, m, kind, day + timedelta(days=dd), mins, prio, todo={"key": k, "title": k,
+                                                                          "due": day + timedelta(days=dd)})
+            for k, m, kind, dd, mins, prio in specs]
+
+
+def _window(day, a="09:00", b="17:00"):
+    from datetime import datetime, time
+
+    return [(datetime.combine(day, time.fromisoformat(a)), datetime.combine(day, time.fromisoformat(b)))]
+
+
+def test_dayplan_capacity_pauses_and_quiz():
+    from datetime import date
+
+    from utils import dayplan
+
+    d0 = date(2027, 1, 11)
+    free = {d0 + timedelta(days=i): _window(d0 + timedelta(days=i)) for i in range(10)}
+    items = _dp_items([(f"k{i}", f"m{i % 3}", "Übungsblatt", 0, 120, 9) for i in range(6)], d0)
+    out = dayplan.allocate(free, items, d0, 40)
+    day = out["days"][d0]
+    work = sum((e["end"] - e["start"]).seconds // 60 for e in day if e["type"] == "block")
+    pauses = [e for e in day if e["type"] == "pause"]
+    assert work <= 8 * 60 - 30 and pauses  # nie über die Lernzeit, Pause nach 3 Std.
+    for a, b in zip(day, day[1:]):
+        assert a["end"] <= b["start"]  # keine Überschneidung
+    run = 0
+    for e in day:  # nie mehr als 3 Std. am Stück
+        run = 0 if e["type"] == "pause" else run + (e["end"] - e["start"]).seconds // 60 * (e["type"] == "block")
+        assert run <= 180
+    assert all(k in out["late"] for k in out["day_of"] if out["last_day"][k] > d0)  # alles fällig am 1. Tag
+    assert not any(e["type"] == "quiz" for e in day)  # Fälliges füllt den Tag, Quiz entfällt
+
+
+def test_dayplan_mixing_share_and_quiz_at_end():
+    from datetime import date
+
+    from utils import dayplan
+
+    d0 = date(2027, 1, 11)
+    free = {d0 + timedelta(days=i): _window(d0 + timedelta(days=i), "09:00", "15:00") for i in range(14)}
+    items = _dp_items([("a1", "mathe", "Übungsblatt", 9, 60, 9), ("a2", "mathe", "Übungsblatt", 9, 60, 9),
+                       ("a3", "mathe", "Übungsblatt", 9, 60, 9), ("b1", "vwl", "Nacharbeit", 9, 60, 9),
+                       ("c1", "exrw", "Nacharbeit", 9, 60, 9)], d0)
+    out = dayplan.allocate(free, items, d0, 40)
+    blocks = [e for e in out["days"][d0] if e["type"] == "block"]
+    mods = [e["module_id"] for e in blocks]
+    assert all(x != y for x, y in zip(mods, mods[1:]))  # nie zweimal dasselbe Modul hintereinander
+    assert sum(1 for m in mods if m == "mathe") * 60 <= 0.5 * out["free_minutes"][d0]
+    assert out["days"][d0][-1]["type"] == "quiz"  # Quiz am Ende des Tages
+    assert not out["late"] and not out["leftover"]
+
+
+def test_dayplan_today_marks_moved_and_prep_spacing():
+    from datetime import date
+
+    from utils import dayplan
+
+    d0 = date(2027, 1, 11)
+    free = {d0 + timedelta(days=i): _window(d0 + timedelta(days=i), "09:00", "11:00") for i in range(10)}
+    items = _dp_items([("due", "vwl", "Übungsblatt", 0, 60, 9), ("t1", "mathe", "Nacharbeit", 5, 90, 9),
+                       ("t2", "exrw", "Nacharbeit", 5, 90, 9)], d0)
+    items[1].today = items[2].today = True
+    out = dayplan.allocate(free, items, d0, 0)
+    assert out["day_of"]["t1"] == d0  # „Heute machen“ zuerst
+    assert "t2" in out["moved"] and out["last_day"]["t2"] > d0  # Rest passt nicht → morgen, mit Vermerk
+    assert out["day_of"]["due"] == d0 + timedelta(days=1) and "due" in out["late"]
+    # 2. Durchgänge desselben Moduls nicht an zwei Tagen hintereinander, wenn es Alternativen gibt
+    items = _dp_items([("r1", "mathe", "2. Durchgang", 9, 60, 9), ("r2", "mathe", "2. Durchgang", 9, 60, 9),
+                       ("n1", "vwl", "Nacharbeit", 9, 60, 9), ("n2", "exrw", "Nacharbeit", 9, 60, 9),
+                       ("n3", "statistik", "Nacharbeit", 9, 60, 9)], d0)
+    out = dayplan.allocate(free, items, d0, 0)
+    assert out["day_of"]["r1"] == d0 and out["day_of"]["n1"] == d0
+    assert out["day_of"]["n2"] == out["day_of"]["n3"] == d0 + timedelta(days=1)
+    assert out["day_of"]["r2"] == d0 + timedelta(days=2)
+    # optional nur in Restzeit, nie verspätet
+    items = _dp_items([("x", "mathe", "Übungsblatt", 0, 120, 9), ("o", "mathe", "2. Durchgang", 0, 30, 9)], d0)
+    items[1].optional = True
+    out = dayplan.allocate(free, items, d0, 0)
+    assert "o" not in out["day_of"] and "o" not in out["late"]
+
+
+def test_dayplan_full_plan_recomputes_and_today_button():
+    from datetime import date, datetime
+
+    from utils import dayplan, storage
+    from utils.config import load_config
+
+    cfg = load_config()
+    storage.load_settings()["study_times"] = ["09:00-15:00"] * 7
+    storage.save_settings()
+    now = datetime(2027, 1, 12, 10, 7)
+    p = dayplan.plan(cfg, now)
+    first = p["days"][date(2027, 1, 12)]
+    assert all(e["start"] >= datetime(2027, 1, 12, 10, 10) for e in first if e["type"] in ("block", "quiz", "pause"))
+    assert dayplan.planned_minutes(100) == 110 and dayplan.planned_minutes(43) == 45
+    key = next(iter(p["day_of"]), None)
+    if key:
+        dayplan.set_today(key, True, now.date())
+        assert key in dayplan.today_marks(storage.load_todos(), now.date())
+        p2 = dayplan.plan(cfg, now)  # nach dem Speichern neu berechnet
+        assert p2 is not p and p2["day_of"][key] == now.date()
+        dayplan.set_today(key, False, now.date())

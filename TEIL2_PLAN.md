@@ -309,7 +309,7 @@ Funktionen, du importierst dort erst, wenn Mathe sauber läuft.
 
 ---
 
-## Etappe 4: Tagesplan (Abschnitt 5)
+## Etappe 4: Tagesplan (Abschnitt 5) – umgesetzt 19.12.2026
 
 Ein einziger Planer (`utils/dayplan.py`) ersetzt die beiden heutigen Verteilungen (Kalender der Wochenübersicht und
 Klausurvorbereitung). Heute, Wochenübersicht, Kalender und Klausurvorbereitung zeigen alle diesen Plan. Keine KI.

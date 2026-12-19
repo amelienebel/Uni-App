@@ -8,13 +8,13 @@ from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 
-from utils import planner, timelog
+from utils import dayplan, planner, timelog
 from utils import spaced_repetition as sr
 from utils.config import WEEKDAYS, get_module
 from utils.storage import (chapter_number, days_until_exam, get_exam_date, get_schedule, lecture_breaks,
                            load_module, load_settings, load_todos, save_todos, semester_dates, today)
 from views import cards_center
-from views.common import park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, prio_of, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, todo_module, toggle_todo
+from views.common import today_button, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, prio_of, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, todo_module, toggle_todo
 
 SLOTS = [8, 10, 12, 14, 16, 18]
 SLOT_LABELS = {s: f"{s:02d}–{s + 2:02d}" for s in SLOTS}
@@ -48,10 +48,20 @@ def _placement(todo: dict, monday: date) -> tuple[date, int | None]:
                 return planned, plan.get("slot")
         except (KeyError, ValueError):
             pass
+    sunday = monday + timedelta(days=6)
+    if sunday >= today():  # Tagesplan: geplanter Tag, wenn er in diese Woche fällt
+        from utils.config import load_config
+
+        planned = dayplan.plan(load_config())["day_of"].get(todo["key"])
+        if planned and monday <= planned <= sunday:
+            return planned, None
     if todo.get("carried"):
         return min(max(today(), monday), monday + timedelta(days=6)), None
-    sunday = monday + timedelta(days=6)
     return min(max(todo["due"], monday), sunday), None
+
+
+def sunday_ok(monday: date) -> bool:
+    return monday + timedelta(days=6) >= today()
 
 
 def _move_todo(todo_key: str, day_key: str, slot_key: str) -> None:
@@ -129,12 +139,15 @@ def _todo_widget(t: dict, cfg: dict, modules_data: dict, todo_state: dict, monda
         c1.button(f"**{module['short']}** · " + (f"{kind_icon(t.get('label') or t['kind'])} " if with_kind else "") + todo_text(t),
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
                   help=t["title"])
-        c2.caption(f"Frist: {planner.format_due(t['due'], now)}"
-                   + (f" · geplant {SLOT_LABELS[slot]} Uhr" if slot else ""))
+        due = f"Frist: {planner.format_due(t['due'], now)}" + (f" · geplant {SLOT_LABELS[slot]} Uhr" if slot else "")
+        late = not done and t["key"] in dayplan.plan(cfg)["late"] if sunday_ok(monday) else False
+        c2.markdown(f":red[{due}]" if late else f"<span class='small-muted'>{due}</span>", unsafe_allow_html=True)
         with c3.container(horizontal=True, gap="small"):
             prio_button(st, t["key"], key)
             park_button(st, t, key, now)
             timer_button(st, t, key)
+            if not done:
+                today_button(st, t, key, now)
             _move_popover(t, monday, place)
 
 
@@ -288,6 +301,10 @@ def render(cfg: dict) -> None:
         todos += [{**t, "carried": True} for t in planner.custom_todos(todo_state, None, monday - timedelta(days=1))
                   if not planner.todo_done(t, modules_data, todo_state)]
     todos += planner.custom_todos(todo_state, monday, monday + timedelta(days=6))
+    if sunday_ok(monday):  # im Tagesplan in diese Woche gelegt (auch mit späterer Frist)
+        plan, known = dayplan.plan(cfg), {t["key"] for t in todos}
+        todos += [t for t in plan["all_todos"] if t["key"] not in known
+                  and monday <= dayplan.planned_day(plan, t) <= monday + timedelta(days=6)]
     todos = [t for t in todos if t["kind"] != "Wiederholung"]  # Karteikarten haben eine eigene Zeile
     parked = [t for t in todos if planner.is_parked(todo_state, t["key"])
               and not planner.todo_done(t, modules_data, todo_state)]

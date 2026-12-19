@@ -5,6 +5,9 @@ zuerst die von der Nutzerin verschobenen Blöcke (extra „calendar_plan“: {To
 Quiz-Block (Tagesziel) und danach die offenen To-dos nach Frist und Priorität gelegt. Blocklänge aus der
 Zeiterfassung (`exam_prep.estimate`), lange Aufgaben werden auf mehrere freie Zeiten verteilt. Was in der Woche
 keinen Platz findet, steht unter „Passt nicht“.
+
+Seit Teil 2, Etappe 4 zeigt der Kalender den gemeinsamen Tagesplan (`dayplan.week`); `week_plan` wird nicht mehr
+benutzt. Die Pins (verschobene Blöcke) bleiben hier.
 """
 
 from __future__ import annotations

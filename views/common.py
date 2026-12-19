@@ -11,7 +11,7 @@ import streamlit.components.v1 as components
 
 from utils import ai, planner
 from utils.config import get_module, load_config
-from utils.storage import chapter_label, documents_of, get_document_text, get_notes, load_module
+from utils.storage import chapter_label, documents_of, get_document_text, get_notes, load_module, load_todos
 
 _V2 = planner.LEARNING_V2
 PAGES = {
@@ -130,6 +130,16 @@ def park_button(container, todo: dict, widget_key: str, now) -> None:
     if todo["due"] < now and not todo.get("custom"):
         container.button("", key=f"park_{widget_key}", icon=":material/pause_circle:", type="tertiary",
                          help="Zurückstellen", on_click=set_parked, args=(todo["key"], True))
+
+
+def today_button(container, todo: dict, widget_key: str, now) -> None:
+    """„Heute machen“: To-do steht heute ganz oben im Tagesplan (todos.json → _today); nochmal = zurücknehmen."""
+    from utils import dayplan
+
+    on = todo["key"] in dayplan.today_marks(load_todos(), now)
+    container.button("", key=f"tday_{'on' if on else 'off'}_{widget_key}", icon=":material/bolt:",
+                     type="primary" if on else "tertiary", help="Nicht mehr heute" if on else "Heute machen",
+                     on_click=dayplan.set_today, args=(todo["key"], not on, now))
 
 
 def parked_list(cfg: dict, todos: list[dict], key: str) -> None:

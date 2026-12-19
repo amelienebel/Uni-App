@@ -367,6 +367,32 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   `vor-teilen-…`, Teile „12a/12b“ direkt hinter dem Original mit Kopie von Wissensstand/Priorität, Original
   ausgeblendet (`split_into`, Fragen bleiben), `points.status` des Originals = sicher erst, wenn alle Teile sicher.
   Zusammenlegen kommt später.
+- **Korrekturen A–E (fertig, 19.12.):** A: Fokus-Stufen gelten nirgends als Priorität (`storage._drop_focus_priority`
+  beim Laden: source fokus → alter Wert in `fokus_prio`), ohne Analyse Prio 2 „ohne Analyse“. B: nach der Umstellung
+  „Ziel erreicht“ statt „sicher“ (`mastery.sure_word`/`status_label`), Reiter Priorität nur noch neue Tabelle (alte
+  Fokus-Tabelle, „Von dir“, Zähler und Knopf „Fokus aus Analyse vorschlagen“ entfernt). C: Teilimport – nur
+  Vorlesungen aus der Datei (`contained`), Kopf „Enthält / Bleiben unverändert“, „ohne Zeile“ nur für enthaltene VL,
+  Blöcke ergänzen/überschreiben mit Änderungsliste (`block_changes`), Aufgaben nur für Blätter der Datei,
+  Klausurprofil nur nach Häkchen (`update_profile`, bei Teilimport gefragt). D: Verfall je Priorität
+  (settings["points"]["decay"] 1:7 / 2:10 / 3:14 / streichen:21, Einstellungen → Ziele und Faktoren), rückwirkend,
+  nach jeder weiteren Frist −1 (nur auf/über dem Ziel), Tabelle „überfällig“ in „Umstellung Punkte“
+  (`points.overdue_summary`). E: Spalte „Name in der App“ in der Import-Vorschau.
+
+## Teil 2, Etappe 4: Tagesplan (fertig, 19.12.)
+- `utils/dayplan.py`: EIN Planer für Heute, Wochenübersicht, Kalender und Klausurvorbereitung (keine KI). `plan(cfg)`
+  ab jetzt bis zur letzten Klausur, zwischengespeichert in `st.session_state["_dayplan"]` je Minute und
+  `storage.WRITES` (jede Speicherung → neu). Kern `allocate` (rein, getestet): je Tag 1. laufender Timer, „Heute
+  machen“ (todos.json → `_today` = {key: Tag}, `set_today`, Knopf `common.today_button`), Fälliges (früheste Frist,
+  darf den Tag füllen) · 2. Rest nach To-do-Priorität und Frist, max. 50 % je Modul, nie zweimal dasselbe Modul
+  hintereinander, 2. Durchgang/Altklausur eines Moduls nicht an zwei Tagen hintereinander (wenn vermeidbar), Stücke
+  ≥ 30 Min. · 3. Quiz-Block 40 Min. am Tagesende (entfällt ohne Zeit, Titel mit Zahl überfälliger Minithemen) ·
+  4. „optional“ nur in Restzeit. Dauer `planned_minutes` = `exam_prep.estimate` × 1,1 (5 Min.). Pausen 30 Min. nach
+  3 Std. am Stück und nach 6 Std. insgesamt (Typ `pause`, grau `calblk_pause_`). Heute: nur Zeit ab jetzt (5-Min.-
+  Raster), heutige Lernzeit zählt für die Pausen. Verschobene Blöcke (`scheduler.pins`) bleiben fest. Ergebnis
+  `day_of`/`last_day`/`late`/`moved` („von heute verschoben“). `exam_prep.schedule` liest die Tage daraus
+  (`week_plan` und die alte Verteilung ungenutzt), Kalender `dayplan.week`. Heute: Abschnitte nach geplantem Tag
+  (Heute/Morgen/Übermorgen, „Später“ für Überfälliges mit späterem Plan), Frist rot bei Verspätung. Wochenübersicht:
+  `_placement` nimmt den geplanten Tag (nach eigener Planung `_plan`). Tests: `tests/test_teil2.py` (dayplan).
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

@@ -134,7 +134,9 @@ def _pages(mt: dict, data: dict) -> str:
 
 def minitopic_list(data: dict, lec_id: str) -> str:
     """Nummerierte Minithemen der Vorlesung zum Mitgeben in den Tutor-Chat (gleiche Nummern wie beim Zuordnen)."""
-    return "\n".join(f"MT {topics.mt_nr(m)} · {m['topic']}: {m['title']} ({_pages(m, data)})"
+    from utils import mtlabel
+
+    return "\n".join(f"{mtlabel.ref(data, m)} · {m['topic']}: {m['title']} ({_pages(m, data)})"
                      for m in topics.minitopics(data, lec_id))
 
 

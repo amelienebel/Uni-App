@@ -2,7 +2,7 @@
 
 Upload: 1 Umfang & Hinweise (Von/Bis Folie, was genau gelesen wird, Wichtig, Streichen, Sonstiger Hinweis) ·
 2 Genau lesen (in kleinen Paketen) · 3 Themen & Minithemen (= Upload abgeschlossen).
-Nacharbeit: Tutor-Prompt zum Kopieren, Zusammenfassung aus dem Chat einfügen → Einstufung je Minithema.
+Nacharbeit: Minithemen zum Kopieren, Zusammenfassung aus dem Chat einfügen → Einstufung je Minithema.
 Checks: Check 1 (erste Hälfte der Minithemen) und Check 2 (zweite Hälfte, nach dem Übungsblatt).
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import ai, mastery, move, planner, question_bank as qb, sessions, topics
 from utils.config import get_module, load_config
 from utils.storage import load_module, load_todos, now_iso, save_module, save_todos
@@ -144,7 +145,7 @@ def topic_tree(module_id: str, data: dict, lec: dict, editable: bool = True) -> 
                 color = mastery.STATUS_COLORS.get(status, "#9AA3AF")
                 meta = topics.KINDS.get(m.get("kind"), "") + (" · wichtig" if m.get("importance") == "hoch" else "")
                 c1.markdown(f"<span class='mt-dot' style='background:{color}'></span>"
-                            f"{'<s>' if m.get('excluded') else ''}{m['title']}{'</s>' if m.get('excluded') else ''}"
+                            f"{'<s>' if m.get('excluded') else ''}{mtlabel.label(data, mt)}{'</s>' if m.get('excluded') else ''}"
                             f" <span class='small-muted'>{meta} · {shown}</span>", unsafe_allow_html=True)
                 if editable:
                     key = f"mtinc_{m['id']}"
@@ -405,7 +406,7 @@ def _parsed_preview(module_id: str, lec: dict) -> None:
     rows = nacharbeit.parse(data, lec["id"])
     if not rows:
         return
-    titles = {m["id"]: f"MT {topics.mt_nr(m)} · {m['title']}"
+    titles = {m["id"]: mtlabel.label(data, m)
               for m in topics.minitopics(data, lec["id"], include_excluded=True)}
     labels = nacharbeit.CATEGORY_LABELS
     back = {v: k for k, v in labels.items()}
@@ -467,12 +468,10 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
         getattr(st, msg[0])(msg[1])
     item = nacharbeit.entry(data, lec["id"])
     done = bool(load_todos().get(planner.lecture_key(module_id, lec["date"], "nacharbeit")))
-    c1, c1b, c2 = st.columns(3, vertical_alignment="center")
-    with c1.popover("Prompt für den Tutor-Chat", icon=":material/content_copy:", width="stretch"):
-        st.code(nacharbeit.TUTOR_PROMPT, language=None, wrap_lines=True)
-    with c1b.popover("Minithemen für den Chat", icon=":material/format_list_numbered:", width="stretch",
+    c1b, c2 = st.columns(2, vertical_alignment="center")
+    with c1b.popover("Minithemen kopieren", icon=":material/content_copy:", width="stretch",
                      disabled=not topics.minitopics(data, lec["id"])):
-        st.code(nacharbeit.minitopic_list(data, lec["id"]), language=None, wrap_lines=True)
+        st.code(mtlabel.copy_text(data, [lec["id"]]), language=None, wrap_lines=True)
     wkey = f"nach_done_{module_id}_{lec['id']}"
     word = planner.review_word(get_module(load_config(), module_id), lec)
     done_button(c2, f"{word} erledigt", done, None, wkey, callback=set_done,
@@ -502,13 +501,13 @@ def nacharbeit_tab(cfg: dict, module_id: str, lec: dict) -> None:
                 nach = mastery.peek(data, mt["id"]).get("nacharbeit") or {}
                 extra = f" – {nach['text']}" if nach.get("text") and rating != "sicher" else ""
                 pill = "<span class='mt-nb'>nicht bearbeitet</span>" if mastery.not_worked(data, mt) else ""
-                st.markdown(f"<span class='mt-dot' style='background:{color}'></span>MT {topics.mt_nr(mt)} · "
-                            f"{mt['title']}{pill}<span class='small-muted'>{extra}</span>", unsafe_allow_html=True)
+                st.markdown(f"<span class='mt-dot' style='background:{color}'></span>"
+                            f"{mtlabel.label(data, mt)}{pill}<span class='small-muted'>{extra}</span>", unsafe_allow_html=True)
         if groups[None]:
             st.markdown(f"**Nicht erwähnt** <span class='small-muted'>{len(groups[None])}</span>",
                         unsafe_allow_html=True)
             for mt in groups[None]:
-                st.markdown(f"<span class='mt-dot' style='background:#9AA3AF'></span>{mt['title']}",
+                st.markdown(f"<span class='mt-dot' style='background:#9AA3AF'></span>{mtlabel.label(data, mt)}",
                             unsafe_allow_html=True)
     if (done or nacharbeit.has_summary(data, lec["id"])) and not planner.QUIZ_REPLACES_CHECKS:
         st.button("Weiter zu Check 1", key=f"tock1_{lec['id']}", type="primary", icon=":material/fact_check:",

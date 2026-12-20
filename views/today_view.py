@@ -43,7 +43,7 @@ def _todo_row(cfg: dict, t: dict, modules_data: dict, state: dict, now, with_kin
             due += f" · geplant {t['planned']:%d.%m.}"
         if t.get("moved"):
             due += " · von heute verschoben"
-        c2.markdown(f":red[{due}]" if t.get("late") else f"<span class='small-muted'>{due}</span>",
+        c2.markdown(f"<span class='small-muted'>{due}</span>",
                     unsafe_allow_html=True)
         if t.get("custom"):
             c2.button("", key=f"del_{key}", icon=":material/delete:", type="tertiary", help="Löschen",
@@ -124,6 +124,12 @@ def render(cfg: dict) -> None:
     else:
         left, right = st.columns([3, 2], gap="large")
     with left:
+        # --- Tagesplan als Zeitleiste ------------------------------------------------
+        if planner.EXAM_PREP_V2:
+            from views import today_timeline
+
+            today_timeline.render(cfg, plan)
+
         # --- Termine ---------------------------------------------------------------
         st.subheader(":material/event: Termine heute")
         events = [e for e in planner.week_events(schedule, monday) if e["date"] == now and in_timetable(e)

@@ -105,6 +105,49 @@ def _weak_tab(cfg: dict, module_id: str, data: dict) -> None:
         st.caption("Keine schwachen Karten – alles im grünen Bereich.")
 
 
+SORTS = {"Vorlesung": None, "Punkte": "fehlend", "Priorität": "prio"}
+
+
+def _points_table(module_id: str, data: dict, lecs: list[dict]) -> None:
+    """Aufklappbare Tabelle: je Minithema „V2 MT 45“, Punkte „6/10“, Priorität und letzte Frage; Suche, Sortierung."""
+    from datetime import date
+
+    from utils import mastery, mtlabel, points, topics
+
+    nums = {lec["id"]: lec["nr"] for lec in lecs}
+    mts = [m for m in topics.minitopics(data) if m["lecture_id"] in nums]
+    if not mts:
+        return
+    with st.expander(f"Punkte je Minithema ({len(mts)})", icon=":material/table_rows:"):
+        c1, c2 = st.columns([3, 2], vertical_alignment="bottom")
+        query = c1.text_input("Suchen", key=f"ws_q_{module_id}", placeholder="Name, MT-Nummer oder Thema")
+        sort = c2.segmented_control("Sortieren nach", list(SORTS), default="Vorlesung", key=f"ws_sort_{module_id}") \
+            or "Vorlesung"
+        active = points.active(data)
+        cfg = points.config() if active else None
+        rows = []
+        for m in mts:
+            pts = mastery.points(data, m)
+            tgt = points.target(data, m, cfg) if active else mastery.POINTS_SURE
+            prio = points.priority(data, m)
+            last = mastery.last_asked(data, m)
+            rows.append({"MT": mtlabel.ref(data, m), "Minithema": m["title"], "Thema": m.get("topic", ""),
+                         "Punkte": f"{pts}/{tgt}", "Priorität": points.PRIO_LABELS.get(prio, prio),
+                         "Zuletzt gefragt": date.fromisoformat(last[:10]).strftime("%d.%m.%Y") if last else "nie",
+                         "_vl": nums[m["lecture_id"]], "_nr": topics._nr_key(topics.mt_nr(m)),
+                         "_fehlend": pts - tgt, "_prio": points.PRIOS.index(prio) if prio in points.PRIOS else 9})
+        if query.strip():
+            q = query.strip().lower()
+            rows = [r for r in rows if q in f"{r['MT']} {r['Minithema']} {r['Thema']}".lower()]
+        keyf = {"Vorlesung": lambda r: (r["_vl"], r["_nr"]), "Punkte": lambda r: (r["_fehlend"], r["_vl"], r["_nr"]),
+                "Priorität": lambda r: (r["_prio"], r["_fehlend"], r["_vl"], r["_nr"])}[sort]
+        rows.sort(key=keyf)
+        df = pd.DataFrame([{k: v for k, v in r.items() if not k.startswith("_")} for r in rows])
+        st.dataframe(df, hide_index=True, width="stretch", height=min(38 + 35 * len(rows), 560),
+                     column_config={"MT": st.column_config.TextColumn(width="small"),
+                                    "Punkte": st.column_config.TextColumn(width="small")})
+
+
 def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
     """Reiter „Wissensstand“: Abdeckung und Wissensstand je Vorlesung und Thema, Start Wochentraining, Altklausuren."""
     from utils import mastery, planner, sessions, topics
@@ -127,6 +170,7 @@ def _render_v2(cfg: dict, module: dict, lecs: list[dict]) -> None:
     c2.button("Quiz" if planner.QUIZ_REPLACES_CHECKS else "Wochentraining", key=f"ws_train_{module_id}",
               type="primary", icon=":material/quiz:", width="stretch", on_click=open_training, args=(module_id,))
     progress.render_status(data, {lec["id"] for lec in held})
+    _points_table(module_id, data, lecs)
     for lec in reversed(held):
         mts = topics.minitopics(data, lec["id"])
         asked, total = mastery.coverage(data, mts)

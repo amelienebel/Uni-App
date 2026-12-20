@@ -2,12 +2,13 @@
 
 Ab jetzt bis zur letzten Klausur wird Tag für Tag die freie Lernzeit (Kalender bzw. Wochenmuster ohne Vorlesungen,
 feste Termine, Klausuren und von der Nutzerin verschobene Blöcke) gefüllt:
-1. „Heute machen“ (todos.json → _today), dann alles, was spätestens an diesem Tag fällig ist (früheste Frist
-   zuerst) – darf den ganzen Tag füllen,
-2. der Rest nach Priorität und Frist, aber höchstens ~50 % des Tages je Modul, nie zweimal dasselbe Modul
-   hintereinander, 2. Durchgang/Altklausur desselben Moduls nicht an zwei Tagen hintereinander (wenn vermeidbar),
-3. am Ende des Tages der Quiz-Block (40 Min., fällt weg, wenn keine Zeit bleibt, rutscht nie auf morgen),
-4. „optional“ (2. Durchgang) nur in die Restzeit.
+1. laufender Timer, „Heute machen“ (todos.json → _today), dann alles, was spätestens an diesem Tag fällig ist
+   (früheste Frist zuerst) – darf den ganzen Tag füllen. Andere To-dos werden NIE vor ihre Frist gezogen,
+2. nur die Klausurvorbereitung (2. Durchgang, Altklausuren, Extras: `flexible`) wird zwischen Start und Frist
+   verteilt: höchstens ~50 % des Tages je Modul, nie zweimal dasselbe Modul hintereinander, 2. Durchgang/Altklausur
+   desselben Moduls nicht an zwei Tagen hintereinander (wenn vermeidbar), 40 Min. Quiz bleiben frei,
+3. „optional“ (2. Durchgang) in die Restzeit,
+4. alles, was dann noch frei ist, ist Quiz (so lang wie Zeit übrig ist).
 Dauer = Erfahrungswert × 1,1 (auf 5 Min.). Pausen: nach 3 Std. am Stück 30 Min., nach 6 Std. insgesamt eine
 zweite halbe Stunde (grau im Kalender, zählt nicht als Lernzeit). Was nicht passt, rutscht auf den nächsten Tag
 (Frist bleibt sichtbar, verspätet = rot). Für heute zählt nur die Zeit ab jetzt; ein laufender Timer steht vorne.
@@ -50,6 +51,7 @@ class Item:
     prio: int = 9
     not_before: date | None = None
     optional: bool = False
+    flexible: bool = False  # Klausurvorbereitung: frei zwischen Start und Frist verteilbar
     today: bool = False
     running: bool = False
     todo: dict = field(default_factory=dict)
@@ -105,8 +107,8 @@ class _Day:
             self.slots[0][0] = end
         return a, end
 
-    def place(self, item: Item, want: int) -> int:
-        """Bis zu `want` Minuten der Aufgabe einplanen (mit Pausen). Gibt die eingeplanten Minuten zurück."""
+    def place(self, item: Item | None, want: int, quiz_title: str = "Quiz") -> int:
+        """Bis zu `want` Minuten der Aufgabe einplanen (mit Pausen; item None = Quiz). Gibt die Minuten zurück."""
         done = 0
         while done < want and self.slots:
             a, b = self.slots[0]
@@ -121,33 +123,29 @@ class _Day:
             step = min(want - done, length, RUN_LIMIT - self.run)
             if step <= 0:
                 break
+            if item is None and step < QUIZ_MIN and length < QUIZ_MIN:  # Rest zu kurz fürs Quiz
+                self._consume(step)
+                continue
             s0, s1 = self._consume(step)
-            self.entries.append({"type": "block", "start": s0, "end": s1, "title": item.todo.get("short")
-                                 or item.todo.get("title") or item.key, "module_id": item.module_id,
-                                 "todo": item.todo, "key": item.key})
+            if item is None:
+                prev = self.entries[-1] if self.entries else None
+                if prev and prev["type"] == "quiz" and prev["end"] == s0:
+                    prev["end"] = s1
+                else:
+                    self.entries.append({"type": "quiz", "start": s0, "end": s1, "title": quiz_title,
+                                         "module_id": None})
+            else:
+                self.entries.append({"type": "block", "start": s0, "end": s1, "title": item.todo.get("short")
+                                     or item.todo.get("title") or item.key, "module_id": item.module_id,
+                                     "todo": item.todo, "key": item.key})
             done += step
             self.run += step
             self.total += step
             self.last_end = s1
-        if done:
+        if done and item is not None:
             self.mods[item.module_id] = self.mods.get(item.module_id, 0) + done
             self.last_mod = item.module_id
         return done
-
-    def quiz(self, minutes: int, title: str = "Quiz") -> None:
-        """Quiz-Block ans Ende des Tages (letzte freie Zeit), entfällt ohne Zeit."""
-        if not self.slots:
-            return
-        a, b = self.slots[-1]
-        length = int((b - a).total_seconds() // 60)
-        if length < QUIZ_MIN:
-            return
-        start = max(a, b - timedelta(minutes=minutes))
-        self.entries.append({"type": "quiz", "start": start, "end": b, "title": title, "module_id": None})
-        if start > a:
-            self.slots[-1][1] = start
-        else:
-            self.slots.pop()
 
 
 def _pick(cands: list[Item], last_mod) -> Item:
@@ -173,7 +171,7 @@ def allocate(free: dict[date, list[tuple[datetime, datetime]]], items: list[Item
            "free_minutes": {}}
     prep_days: dict[str, date] = {}  # Modul → letzter Tag mit 2. Durchgang/Altklausur
     d = first
-    while d <= last and (pending or any(o.due >= d for o in optional)):
+    while d <= last:
         st = start_state if d == first else {}
         day = _Day(d, free.get(d, []), st.get("run", 0), st.get("total", 0))
         out["free_minutes"][d] = day.capacity()
@@ -209,7 +207,8 @@ def allocate(free: dict[date, list[tuple[datetime, datetime]]], items: list[Item
             cap = day.capacity() - reserve
             if cap < MIN_PART or not day.slots:
                 break
-            cands = [it for it in pending if it.key not in skipped and (it.not_before or d) <= d]
+            # nur Klausurvorbereitung wird frei verteilt – andere To-dos nie vor ihre Frist ziehen
+            cands = [it for it in pending if it.flexible and it.key not in skipped and (it.not_before or d) <= d]
             cands.sort(key=lambda it: (it.prio, it.due, it.kind not in PREP_KINDS))
             if not cands:
                 break
@@ -229,14 +228,14 @@ def allocate(free: dict[date, list[tuple[datetime, datetime]]], items: list[Item
                 continue
             put(nxt, want)
             skipped.add(nxt.key)
-        # 3. Quiz am Ende des Tages, 4. optionale Aufgaben in der Restzeit
-        if quiz_minutes:
-            day.quiz(quiz_minutes, quiz_title)
+        # 3. optionale Aufgaben in der Restzeit (Quiz-Zeit freihalten), 4. alles Übrige = Quiz
         for it in sorted(optional, key=lambda x: (x.due, x.prio)):
             if it.key in out["day_of"] or (it.not_before or d) > d or d > it.due:
                 continue
-            if it.left <= day.capacity() and day.slots:
+            if it.left <= day.capacity() - reserve and day.slots:
                 put(it, it.left)
+        if quiz_minutes and day.slots:
+            day.place(None, day.free(), quiz_title)
         entries = (fixed or {}).get(d, []) + day.entries
         out["days"][d] = sorted(entries, key=lambda e: e["start"])
         if d == first:
@@ -374,7 +373,7 @@ def _build(cfg: dict, now: datetime) -> dict:
                 "optional": bool(it.get("optional"))}
         items.append(Item(it["key"], it["module_id"], it["kind"], it["deadline"], it["minutes"],
                           int(prio_of.get(it["key"]) or 9), it["start"], optional=bool(it.get("optional")),
-                          today=it["key"] in marks, todo=todo))
+                          flexible=True, today=it["key"] in marks, todo=todo))
 
     # Lernzeit je Tag ohne feste Termine
     wins, source = calendar_feed.windows(settings, first, last)

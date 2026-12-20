@@ -34,13 +34,14 @@ MODULE_TABS = [":material/view_timeline: Ablauf",
                ":material/library_books: Definitionen", ":material/folder_open: Dateien"]
 LECTURE_TAB = {"files": ":material/folder_open: Dateien", "vorbereitet": ":material/menu_book: Vorbereiten",
                "nachbereitet": ":material/upload_file: Upload" if _V2 else ":material/edit_note: Nachbereiten",
-               "nacharbeit": ":material/forum: Nacharbeit", "check": ":material/fact_check: Checks",
+               "nacharbeit": ":material/forum: Nacharbeit", "minithemen": ":material/format_list_numbered: Minithemen",
+               "check": ":material/fact_check: Checks",
                "learn": ":material/style: Lernen"}
 
 
 def lecture_tabs() -> list[str]:
     hidden = {"vorbereitet"} if not planner.PREP_ENABLED else set()
-    hidden |= {"learn"} if planner.LEARNING_V2 else {"check", "nacharbeit"}
+    hidden |= {"learn"} if planner.LEARNING_V2 else {"check", "nacharbeit", "minithemen"}
     if planner.QUIZ_REPLACES_CHECKS:
         hidden.add("check")
     return [t for k, t in LECTURE_TAB.items() if k not in hidden]

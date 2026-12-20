@@ -140,8 +140,7 @@ def _todo_widget(t: dict, cfg: dict, modules_data: dict, todo_state: dict, monda
                   key=f"open_{key}", type="tertiary", icon=micon(module), on_click=open_todo, args=(t,),
                   help=t["title"])
         due = f"Frist: {planner.format_due(t['due'], now)}" + (f" · geplant {SLOT_LABELS[slot]} Uhr" if slot else "")
-        late = not done and t["key"] in dayplan.plan(cfg)["late"] if sunday_ok(monday) else False
-        c2.markdown(f":red[{due}]" if late else f"<span class='small-muted'>{due}</span>", unsafe_allow_html=True)
+        c2.markdown(f"<span class='small-muted'>{due}</span>", unsafe_allow_html=True)
         with c3.container(horizontal=True, gap="small"):
             prio_button(st, t["key"], key)
             park_button(st, t, key, now)

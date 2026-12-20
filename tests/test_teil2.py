@@ -757,11 +757,11 @@ def test_partial_analysis_import():
 # Etappe 4: Tagesplan
 # ---------------------------------------------------------------------------
 
-def _dp_items(specs, day):
+def _dp_items(specs, day, flexible=False):
     from utils.dayplan import Item
 
-    return [Item(k, m, kind, day + timedelta(days=dd), mins, prio, todo={"key": k, "title": k,
-                                                                          "due": day + timedelta(days=dd)})
+    return [Item(k, m, kind, day + timedelta(days=dd), mins, prio, flexible=flexible,
+                 todo={"key": k, "title": k, "due": day + timedelta(days=dd)})
             for k, m, kind, dd, mins, prio in specs]
 
 
@@ -803,14 +803,20 @@ def test_dayplan_mixing_share_and_quiz_at_end():
     free = {d0 + timedelta(days=i): _window(d0 + timedelta(days=i), "09:00", "15:00") for i in range(14)}
     items = _dp_items([("a1", "mathe", "Übungsblatt", 9, 60, 9), ("a2", "mathe", "Übungsblatt", 9, 60, 9),
                        ("a3", "mathe", "Übungsblatt", 9, 60, 9), ("b1", "vwl", "Nacharbeit", 9, 60, 9),
-                       ("c1", "exrw", "Nacharbeit", 9, 60, 9)], d0)
+                       ("c1", "exrw", "Nacharbeit", 9, 60, 9)], d0, flexible=True)
     out = dayplan.allocate(free, items, d0, 40)
     blocks = [e for e in out["days"][d0] if e["type"] == "block"]
     mods = [e["module_id"] for e in blocks]
     assert all(x != y for x, y in zip(mods, mods[1:]))  # nie zweimal dasselbe Modul hintereinander
     assert sum(1 for m in mods if m == "mathe") * 60 <= 0.5 * out["free_minutes"][d0]
-    assert out["days"][d0][-1]["type"] == "quiz"  # Quiz am Ende des Tages
+    assert out["days"][d0][-1]["type"] == "quiz"  # Quiz am Ende des Tages, füllt den Rest
     assert not out["late"] and not out["leftover"]
+    # normale To-dos nie vor ihre Frist, freie Zeit = Quiz
+    items = _dp_items([("z", "mathe", "Übungsblatt", 3, 60, 1)], d0)
+    out = dayplan.allocate(free, items, d0, 40)
+    assert out["day_of"]["z"] == d0 + timedelta(days=3)
+    quiz = sum((e["end"] - e["start"]).seconds // 60 for e in out["days"][d0] if e["type"] == "quiz")
+    assert quiz >= 6 * 60 - 30 - 15
 
 
 def test_dayplan_today_marks_moved_and_prep_spacing():
@@ -830,7 +836,7 @@ def test_dayplan_today_marks_moved_and_prep_spacing():
     # 2. Durchgänge desselben Moduls nicht an zwei Tagen hintereinander, wenn es Alternativen gibt
     items = _dp_items([("r1", "mathe", "2. Durchgang", 9, 60, 9), ("r2", "mathe", "2. Durchgang", 9, 60, 9),
                        ("n1", "vwl", "Nacharbeit", 9, 60, 9), ("n2", "exrw", "Nacharbeit", 9, 60, 9),
-                       ("n3", "statistik", "Nacharbeit", 9, 60, 9)], d0)
+                       ("n3", "statistik", "Nacharbeit", 9, 60, 9)], d0, flexible=True)
     out = dayplan.allocate(free, items, d0, 0)
     assert out["day_of"]["r1"] == d0 and out["day_of"]["n1"] == d0
     assert out["day_of"]["n2"] == out["day_of"]["n3"] == d0 + timedelta(days=1)
@@ -863,3 +869,83 @@ def test_dayplan_full_plan_recomputes_and_today_button():
         p2 = dayplan.plan(cfg, now)  # nach dem Speichern neu berechnet
         assert p2 is not p and p2["day_of"][key] == now.date()
         dayplan.set_today(key, False, now.date())
+
+
+# ---------------------------------------------------------------------------
+# Nachträge 20.12.: Tutorium nur nach oben, feste MT-Bezeichnung, Kopieren, Priorität im Quiz
+# ---------------------------------------------------------------------------
+
+def test_tutorial_counts_only_upwards_once_per_day():
+    from utils import mastery, points
+
+    def flag(ex, kind, day):
+        return {"exercise_id": ex, "kind": kind, "date": day, "open": False}
+
+    d = _data(exercise_flags=[flag("tut:5:1", "schlecht", "2026-12-01"), flag("tut:6:1", "gut", "2026-12-02"),
+                              flag("tut:7:1", "gut", "2026-12-02")],
+              exercise_hits=[{"exercise_id": "tut:5:1", "tasks": ["A1"]}])
+    evs = [e for e in points.events(d, "a") if e["kind"] == "blatt"]
+    assert sorted(e["delta"] for e in evs) == [0, 1]  # schlecht 0, gut +1, zweites „gut“ am selben Tag nicht
+    assert not mastery.in_exercise(d, {"id": "a"})     # Tutorium zählt nicht für Klausurnähe
+    d2 = _data(exercise_flags=[flag("ex:5:1", "schlecht", "2026-12-01")])
+    assert [e["delta"] for e in points.events(d2, "a") if e["kind"] == "blatt"] == [-1]  # Übungsblatt voll
+
+
+def test_mt_label_and_copy_text():
+    from utils import mtlabel, storage, units
+    from utils.config import get_module, load_config
+
+    cfg = load_config()
+    data = storage.load_module("mathe")
+    lecs = units.all_units(cfg, get_module(cfg, "mathe"), data)[0]
+    lec = lecs[1]
+    data["topics"] = {lec["id"]: {"topics": [{"id": "t1", "title": "Thema", "minitopics": [
+        {"id": "m1", "title": "Erstes", "nr": "1"}, {"id": "m2", "title": "Weg", "nr": "2", "excluded": True},
+        {"id": "m3", "title": "Drittes", "nr": "3"}, {"id": "m4", "title": "Teil", "nr": "12a"}]}]}}
+    storage.save_module("mathe")
+    text = mtlabel.copy_text(data)
+    assert text.splitlines() == [f"V{lec['nr']} MT 1 Erstes", f"V{lec['nr']} MT 3 Drittes",
+                                 f"V{lec['nr']} MT 12a Teil"]  # feste Nummer, ausgeblendete fehlen
+    assert mtlabel.ref(data, {"id": "m3", "nr": "3"}) == f"V{lec['nr']} MT 3"
+
+
+def test_set_own_priority_from_quiz():
+    from utils import points, storage
+
+    data = storage.load_module("vwl")
+    points.set_own("vwl", "mtx", "1")
+    assert data["priority"]["mtx"]["own"] == "1"
+    points.set_own("vwl", "mtx", None)
+    assert "own" not in data["priority"]["mtx"]
+
+
+def test_today_timeline_minitopics_tab_and_points_table():
+    from streamlit.testing.v1 import AppTest
+
+    from utils import units
+    from utils.config import get_module, load_config
+    from views.common import PAGES
+
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.session_state["nav"] = PAGES["today"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("Tagesplan" in s.value for s in at.subheader)
+    cfg = load_config()
+    data = at.session_state["_module_mathe"]
+    lec = units.all_units(cfg, get_module(cfg, "mathe"), data)[0][1]
+    data["topics"] = {lec["id"]: {"topics": [{"id": "t1", "title": "Thema", "minitopics": [
+        {"id": "m1", "title": "Erstes", "nr": "1"}]}]}}
+    from views.common import MODULE_TABS
+
+    at.session_state["nav"] = PAGES["module"]
+    at.session_state["nav_module"] = "mathe"
+    at.session_state["mtabs_mathe"] = MODULE_TABS[1]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("Punkte je Minithema" in e.label for e in at.expander)
+    at.session_state["unit_mathe"] = lec["id"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("Minithemen" in t.label for t in at.tabs)
+    assert any(f"V{lec['nr']} MT 1 Erstes" in c.value for c in at.code)

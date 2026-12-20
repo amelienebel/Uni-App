@@ -28,11 +28,11 @@ def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
         times = f"{e['start']:%H:%M}–{e['end']:%H:%M}"
         title = e["title"] + (f" ({e['part']})" if e.get("part") else "")
         head = f":material/{TYPE_ICON[e['type']]}: **{times}**"
-        st.markdown(f":red[{head}]" if e.get("late") else head)
+        st.markdown(head)
         st.markdown(f"{'**' + short + '** · ' if short else ''}{title}")
         if e.get("todo") and e["todo"].get("due"):
             due = f"fällig {e['todo']['due']:%d.%m.}"
-            st.markdown(f":red[{due}]" if e.get("late") else f"<span class='small-muted'>{due}</span>",
+            st.markdown(f"<span class='small-muted'>{due}</span>",
                         unsafe_allow_html=True)
         t = e.get("todo")
         if not t:

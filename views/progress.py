@@ -7,6 +7,7 @@ from datetime import date, datetime, timedelta
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import mastery, planner, sessions, topics
 from utils.storage import get_schedule, lecture_breaks, today
 
@@ -181,7 +182,7 @@ def chips_html(data: dict, mts: list[dict], limit: int | None = None) -> str:
         out.append(f"<span class='mt-chip' style='border-color:{color};background:{color}1f' "
                    f"title='{html.escape(label)}{' · im Übungsblatt' if ex else ''}'>"
                    + ("<span class='material-symbols-rounded mt-ex'>assignment</span>" if ex else "")
-                   + f"{html.escape(mt['title'])}"
+                   + f"<span class='mt-ref'>{html.escape(mtlabel.ref(data, mt))}</span> {html.escape(mt['title'])}"
                    + ("<span class='mt-nb'>nicht bearbeitet</span>" if mastery.not_worked(data, mt) else "")
                    + "</span>")
     return "<div class='mt-chips'>" + "".join(out) + "</div>"

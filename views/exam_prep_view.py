@@ -6,6 +6,7 @@ from datetime import date
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import exam_prep, focus, mastery, points, timelog, topics
 from utils.config import WEEKDAYS_SHORT
 from utils.storage import get_exam_date, load_module, load_settings, save_module, save_settings, today
@@ -54,7 +55,7 @@ def _knowledge(data: dict) -> None:
     if rest:
         with st.expander(f"Noch nicht sicher ({len(rest)})"):
             for m in rest:
-                st.markdown(f"**{m['title']}** · {mastery.points(data, m)}/3 Punkte · "
+                st.markdown(f"**{mtlabel.label(data, m)}** · {mastery.points(data, m)}/3 Punkte · "
                             f"{focus.LEVELS[focus.level(data, m)]}")
 
 
@@ -84,7 +85,7 @@ def _knowledge_v2(data: dict) -> None:
     if rest:
         with st.expander(f"Ziel noch nicht erreicht ({len(rest)})"):
             for m in rest:
-                st.markdown(f"**{m['title']}** · {pts[m['id']]}/{points.target(data, m, cfg)} Punkte · "
+                st.markdown(f"**{mtlabel.label(data, m)}** · {pts[m['id']]}/{points.target(data, m, cfg)} Punkte · "
                             f"{points.PRIO_LABELS[points.priority(data, m)]}")
 
 
@@ -100,7 +101,7 @@ def _todo_row(cfg: dict, it: dict, plan: dict, now: date) -> None:
         elif day:
             late = key in plan["late"]
             text = f"{WEEKDAYS_SHORT[day.weekday()]} {day:%d.%m.} · {_hours(it['minutes'])}"
-            c2.markdown(f":red[{text}]" if late else text)
+            c2.markdown(text + (f" · fällig {it['deadline']:%d.%m.}" if late else ""))
         c3.markdown(kind_badge(it["kind"]))
         if it.get("unit_id"):
             c4.button("", key=f"prepopen_{safe}", icon=":material/open_in_new:", help="Blatt öffnen",
@@ -126,7 +127,7 @@ def _module_block(cfg: dict, module: dict, plan: dict, feas: dict, now: date) ->
         if info.get("finish"):
             parts.append(f"fertig bis {info['finish']:%d.%m.}")
         if info.get("late"):
-            parts.append(f":red[passt nicht: {_hours(info['late'])}]")
+            parts.append(f"passt nicht: {_hours(info['late'])}")
         if parts:
             st.markdown(" · ".join(parts))
         _knowledge(data)

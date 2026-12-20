@@ -502,6 +502,17 @@ def _cards_step(cfg: dict, module_id: str, lec: dict) -> None:
     study.coverage_panel(cfg, module_id, lec, key=lec["id"])
 
 
+def _minitopics_tab(module_id: str, lec: dict) -> None:
+    """Minithemen der Vorlesung zum Kopieren: je Zeile „V2 MT 45 Name“ (feste Nummer, ohne ausgeblendete)."""
+    from utils import mtlabel
+
+    text = mtlabel.copy_text(load_module(module_id), [lec["id"]])
+    if not text:
+        st.caption("Noch keine Minithemen.")
+        return
+    st.code(text, language=None, wrap_lines=True)
+
+
 def _learn_tab(cfg: dict, module_id: str, lec: dict) -> None:
     data = load_module(module_id)
     cards = unit_cards(data, lec)
@@ -527,6 +538,7 @@ _TAB_VIEWS = {"files": lambda cfg, module_id, lec, lecs, exs: _files_tab(cfg, mo
                   else _review_tab(cfg, module_id, lec)),
               "nacharbeit": lambda cfg, module_id, lec, lecs, exs: nacharbeiten.nacharbeit_tab(cfg, module_id, lec),
               "check": lambda cfg, module_id, lec, lecs, exs: nacharbeiten.check_tab(cfg, module_id, lec),
+              "minithemen": lambda cfg, module_id, lec, lecs, exs: _minitopics_tab(module_id, lec),
               "learn": lambda cfg, module_id, lec, lecs, exs: _learn_tab(cfg, module_id, lec)}
 
 

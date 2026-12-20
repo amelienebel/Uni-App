@@ -47,7 +47,14 @@ def _stats(module: dict, data: dict) -> None:
 def _header(cfg: dict, module: dict, data: dict, lecs: list[dict], exs: list[dict]) -> None:
     module_id = module["id"]
     with st.container(key=f"modhead_{module_id}"):
-        st.title(f"{micon(module)} {module['name']}")
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.title(f"{micon(module)} {module['name']}")
+        if planner.LEARNING_V2:
+            from utils import mtlabel, topics
+
+            with c2.popover("Alle Minithemen", icon=":material/content_copy:", width="stretch",
+                            disabled=not topics.minitopics(data)):
+                st.code(mtlabel.copy_text(data), language=None, wrap_lines=True)
 
 
 def render(cfg: dict, module_id: str) -> None:

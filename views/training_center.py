@@ -7,6 +7,7 @@ from datetime import datetime
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import ai, mastery, planner, points, sessions, topics
 from utils.storage import today
 from utils.config import get_module, module_label
@@ -168,13 +169,12 @@ def _render_quiz(cfg: dict) -> None:
 
 def _free_practice(cfg: dict, module_id: str, data: dict, mts: list[dict], lecs: list[dict]) -> None:
     """Freies Üben (Teil 2): Prioritäten oder einzelne Minithemen wählen – auch wenn alles sicher ist."""
-    nr = {lec["id"]: lec["nr"] for lec in lecs}
     with st.expander("Freies Üben", icon=":material/tune:"):
         prios = st.pills("Priorität", list(points.PRIOS), selection_mode="multi", key=f"fp_prio_{module_id}",
                          format_func=lambda p: points.PRIO_LABELS[p], default=["1", "2", "3"])
         pool = [m for m in mts if points.priority(data, m) in (prios or [])]
         picked = st.multiselect("Minithemen", [m["id"] for m in pool], key=f"fp_mts_{module_id}",
-                                format_func=lambda i: next(f"VL {nr.get(m['lecture_id'], '')} · {m['title']}"
+                                format_func=lambda i: next(mtlabel.label(data, m)
                                                            for m in pool if m["id"] == i),
                                 placeholder="Alle der gewählten Prioritäten")
         n = st.segmented_control("Fragen", [5, 10, 15], default=5, key=f"fp_n_{module_id}") or 5

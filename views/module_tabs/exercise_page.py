@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import planner
 from utils.config import WEEKDAYS_SHORT, get_module
 from utils.storage import chapter_label, get_schedule, lecture_breaks, load_module, load_todos, save_module
@@ -229,7 +230,7 @@ def _sheet_topics(cfg: dict, module_id: str, ex: dict, lecs: list[dict]) -> None
                 texts = [f["text"] for f in mastery.peek(data, mt["id"])["exercise_flags"]
                          if f.get("exercise_id") == ex["id"] and f["kind"] == rating and f.get("text")]
                 tasks = ", ".join(t.split(":")[0] for t in hits.get(mt["id"], []))
-                line = f"**{mt['title']}**" + (f" · {tasks}" if tasks else "")
+                line = f"**{mtlabel.label(data, mt)}**" + (f" · {tasks}" if tasks else "")
                 if rating:
                     line += f" · {mastery.EXERCISE_KINDS[rating]}" + (f": {' | '.join(texts)}" if texts else "")
                 st.markdown(f"<span class='mt-dot' style='background:{color}'></span>{line}",

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from utils import mtlabel
 from utils import ai, mastery, question_bank as qb, sessions, timelog, topics
 from utils.config import get_module
 from utils.storage import load_module, read_data_file
@@ -176,7 +177,7 @@ def _summary(cfg: dict, module_id: str, session: dict) -> None:
         for it in better:
             mt = topics.find_minitopic(data, it["minitopic_id"])
             if mt:
-                st.markdown(f"- {mt['topic']} · {mt['title']} → {it['status_after']}")
+                st.markdown(f"- {mtlabel.label(data, mt)} → {it['status_after']}")
     if session["kind"] == "check" and session.get("lecture_id"):
         mts = sessions.part_minitopics(data, session["lecture_id"], session["part"]) if session.get("part") \
             else topics.minitopics(data, session["lecture_id"])
@@ -185,8 +186,33 @@ def _summary(cfg: dict, module_id: str, session: dict) -> None:
         st.progress(asked / total if total else 0.0, text=f"Abdeckung {what}: {asked} von {total} Minithemen")
         rest = [m for m in mts if not mastery.covered(data, m)]
         if rest:
-            st.caption("Kommen im nächsten Quiz dran: " + ", ".join(m["title"] for m in rest))
+            st.caption("Kommen im nächsten Quiz dran: " + ", ".join(mtlabel.label(data, m) for m in rest))
     st.button("Fertig", key="v2_done", type="primary", icon=":material/check:", on_click=close, width="stretch")
+
+
+def _set_prio(module_id: str, mt_id: str, wkey: str) -> None:
+    from utils import points
+
+    label = st.session_state.get(wkey)
+    prio = next((p for p, lab in points.PRIO_LABELS.items() if lab == label), None)
+    if prio:
+        points.set_own(module_id, mt_id, prio)
+
+
+def _prio_pickers(module_id: str, data: dict, q: dict, key: str) -> None:
+    """Priorität je Minithema der Frage direkt neben „V2 MT 45“ (eigene Priorität, auch nach der Antwort)."""
+    from utils import points
+
+    mts = [m for m in (topics.find_minitopic(data, i) for i in qb.question_mts(q)) if m]
+    if not mts:
+        return
+    labels = [points.PRIO_LABELS[p] for p in points.PRIOS]
+    with st.container(horizontal=True, gap="small", key=f"qprio_{key}"):
+        for m in mts:
+            wkey = f"qprio_{key}_{m['id']}"
+            st.session_state[wkey] = points.PRIO_LABELS[points.priority(data, m)]
+            st.selectbox(mtlabel.ref(data, m), labels, key=wkey, width=170,
+                         on_change=_set_prio, args=(module_id, m["id"], wkey))
 
 
 def render(cfg: dict) -> None:
@@ -221,8 +247,9 @@ def render(cfg: dict) -> None:
     lec = next((x for x in sessions.lectures(cfg, module_id, data) if x["id"] == item["lecture_id"]), None)
     with st.container(border=True, key=f"qcard_{module_id}"):
         st.caption(" · ".join(x for x in (f"{module['short']} VL {lec['nr']}" if lec else module["short"],
-                                          f"{mt['topic']} › {mt['title']}", qb.TYPE_LABELS.get(q["type"], ""))
+                                          mtlabel.label(data, mt) if mt.get("id") else "", qb.TYPE_LABELS.get(q["type"], ""))
                               if x))
+        _prio_pickers(module_id, data, q, key)
         st.markdown(f"#### {q['question']}")
         answered = "answer" in item or reviewing
         answer = _answer_input(q, key, item)

@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from utils import ai, focus, mastery, points, sessions, topics
-from utils.storage import load_module, save_module
+from utils.storage import load_module
 
 def _split_section(module_id: str, data: dict, lecs: list[dict]) -> None:
     """Zu große Minithemen teilen: Vorschläge ohne KI, jede Teilung einzeln bestätigen."""
@@ -113,13 +113,7 @@ BY_PRIO_LABEL = {v: k for k, v in points.PRIO_LABELS.items()}
 
 
 def set_own(module_id: str, mt_id: str, prio: str | None) -> None:
-    data = load_module(module_id)
-    entry = data.setdefault("priority", {}).setdefault(mt_id, {})
-    if prio in points.PRIOS:
-        entry["own"] = prio
-    else:
-        entry.pop("own", None)
-    save_module(module_id)
+    points.set_own(module_id, mt_id, prio)
 
 
 def _apply_prio(module_id: str, key: str, rows: list[dict]) -> None:
@@ -169,7 +163,8 @@ def _priority_table(module_id: str, data: dict, mts: list[dict], lecs: list[dict
         label = points.PRIO_LABELS.get(analysis) or "Prio 2 (ohne Analyse)"
         if analysis and e.get("from_block"):
             label += " (Block)"
-        rows.append({"id": m["id"], "VL": nr.get(m["lecture_id"]), "MT": topics.mt_nr(m), "Minithema": m["title"],
+        rows.append({"id": m["id"], "MT": f"V{nr.get(m['lecture_id'], '?')} MT {topics.mt_nr(m)}",
+                     "Minithema": m["title"],
                      "Block": e.get("block", ""), "Analyse": label,
                      "Eigene": points.PRIO_LABELS.get(e.get("own"), "–"),
                      "Punkte": f"{mastery.points(data, m)}/{points.target(data, m, cfg)}",
@@ -177,10 +172,9 @@ def _priority_table(module_id: str, data: dict, mts: list[dict], lecs: list[dict
     df = pd.DataFrame([{k: v for k, v in r.items() if k != "id"} for r in rows])
     key = f"prio_ed_{module_id}_{st.session_state.get(f'prio_ver_{module_id}', 0)}"
     st.data_editor(df, key=key, hide_index=True, width="stretch",
-                   disabled=["VL", "MT", "Minithema", "Block", "Analyse", "Punkte", "Beleg"],
+                   disabled=["MT", "Minithema", "Block", "Analyse", "Punkte", "Beleg"],
                    on_change=_apply_prio, args=(module_id, key, rows),
-                   column_config={"VL": st.column_config.NumberColumn(width="small"),
-                                  "MT": st.column_config.TextColumn(width="small"),
+                   column_config={"MT": st.column_config.TextColumn(width="small"),
                                   "Eigene": st.column_config.SelectboxColumn(options=OWN_OPTIONS, required=True),
                                   "Punkte": st.column_config.TextColumn(width="small")})
 
@@ -319,7 +313,8 @@ def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
     titles = {m["id"]: m["title"] for m in topics.minitopics(data, include_excluded=True)}
     blocks = analysis_import.block_names(data, draft)
     options = [UNASSIGNED, IGNORE_LABEL] + list(by_id.values())
-    df = pd.DataFrame([{"Übernehmen": r["take"], "Markiert": r["marked"], "VL": r["lec_nr"], "MT": r["nr"],
+    df = pd.DataFrame([{"Übernehmen": r["take"], "Markiert": r["marked"],
+                        "MT": f"V{r['lec_nr']} MT {r['nr']}",
                         "Name in der Analyse": r["analysis_name"],
                         "Name in der App": titles.get(r["mt_now"], "–"),
                         "Zuordnung": IGNORE_LABEL if r["ignored"] else by_id.get(r["mt_now"], UNASSIGNED),
@@ -329,12 +324,11 @@ def _preview(cfg: dict, module_id: str, data: dict, draft: dict) -> None:
     key = f"aimp_ed_{module_id}_{st.session_state.get(f'aimp_ver_{module_id}', 0)}_{flt}_{lec}"
     if len(show):
         st.data_editor(df, key=key, hide_index=True, width="stretch", height=460,
-                       disabled=["VL", "MT", "Name in der Analyse", "Name in der App", "Bisher", "Hinweis"],
+                       disabled=["MT", "Name in der Analyse", "Name in der App", "Bisher", "Hinweis"],
                        on_change=_on_edit, args=(module_id, key, [r["key"] for r in show], to_id),
                        column_config={
                            "Übernehmen": st.column_config.CheckboxColumn(width="small"),
                            "Markiert": st.column_config.CheckboxColumn(width="small"),
-                           "VL": st.column_config.NumberColumn(width="small"),
                            "MT": st.column_config.TextColumn(width="small"),
                            "Zuordnung": st.column_config.SelectboxColumn(options=options, width="large"),
                            "Prio": st.column_config.SelectboxColumn(options=PRIO_CHOICES, required=True),

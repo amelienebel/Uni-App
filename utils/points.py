@@ -122,6 +122,24 @@ def _clamp(p: int) -> int:
     return max(MIN, min(MAX, p))
 
 
+def set_own(module_id: str, mt_id: str, prio: str | None) -> None:
+    """Eigene Priorität setzen (None = zurück zur Analyse); ein Import überschreibt sie nie."""
+    from utils.storage import load_module, save_module
+
+    data = load_module(module_id)
+    entry = data.setdefault("priority", {}).setdefault(mt_id, {})
+    if prio in PRIOS:
+        entry["own"] = prio
+    else:
+        entry.pop("own", None)
+    save_module(module_id)
+
+
+def is_tutorial(exercise_id: str | None) -> bool:
+    """Tutoriumsblatt (VWL, Einheit „tut:…“): zählt nur nach oben, nicht für Klausurnähe und 2. Durchgang."""
+    return str(exercise_id or "").startswith("tut:")
+
+
 def events(data: dict, mt_id: str) -> list[dict]:
     """Alle Ereignisse eines Minithemas: {date, kind (frage/nacharbeit/blatt), delta, text}."""
     from utils.mastery import peek
@@ -144,8 +162,17 @@ def events(data: dict, mt_id: str) -> list[dict]:
         cur = sheets.get(f["exercise_id"])
         if cur is None or _EX_ORDER.index(f["kind"]) < _EX_ORDER.index(cur["kind"]):
             sheets[f["exercise_id"]] = f
+    tut_days: set[str] = set()
     for ex_id, f in sheets.items():
-        out.append({"date": f.get("date") or "2000-01-01", "kind": "blatt", "delta": EXERCISE_POINTS[f["kind"]],
+        day = f.get("date") or "2000-01-01"
+        if is_tutorial(ex_id):  # VWL-Tutorium zählt nur nach oben: gut +1, sonst 0; je Tag höchstens einmal
+            if day in tut_days:
+                continue
+            tut_days.add(day)
+            out.append({"date": day, "kind": "blatt", "delta": 1 if f["kind"] == "gut" else 0,
+                        "text": f"Tutorium {f['kind']}"})
+            continue
+        out.append({"date": day, "kind": "blatt", "delta": EXERCISE_POINTS[f["kind"]],
                     "text": f"Blatt {'2. Durchgang ' if ex_id.endswith('#2') else ''}{f['kind']}"})
     out.sort(key=lambda x: x["date"])  # Aufgaben-Einstufungen vor den Antworten desselben Tages
     for h in e.get("history") or []:

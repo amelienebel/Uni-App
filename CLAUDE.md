@@ -394,6 +394,19 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   (`week_plan` und die alte Verteilung ungenutzt), Kalender `dayplan.week`. Heute: Abschnitte nach geplantem Tag
   (Heute/Morgen/Übermorgen, „Später“ für Überfälliges mit späterem Plan), Frist rot bei Verspätung. Wochenübersicht:
   `_placement` nimmt den geplanten Tag (nach eigener Planung `_plan`). Tests: `tests/test_teil2.py` (dayplan).
+- **Nachträge 20.12.:** Normale To-dos werden NIE vor ihre Frist gezogen (nur „Heute machen“); frei verteilt wird
+  nur die Klausurvorbereitung (`Item.flexible`); alles, was frei bleibt, ist Quiz (ohne Obergrenze, mit Pausen,
+  `_Day.place(None, …)`). Überfälliges nicht mehr rot, „fällig dd.mm.“ grau (Heute, Woche, Kalender,
+  Klausurvorbereitung). Heute: Zeitleiste „Tagesplan“ oben (`views/today_timeline.py`, HTML, laufender Timer
+  hervorgehoben, Handy/schmal untereinander per Cookie und `@media`). Feste MT-Bezeichnung „V2 MT 45“ überall über
+  `utils/mtlabel.py` (`ref`/`label`/`copy_text`: je Zeile „V2 MT 45 Name“, nach Vorlesung, ohne ausgeblendete):
+  Chips, Quiz, Wissensstand, Priorität (eine Spalte „MT“), Import-Vorschau, Nacharbeit, Übungsblatt,
+  Klausurvorbereitung, Freies Üben. Vorlesungsreiter „Minithemen“ (Kopieren via `st.code`), im Modulkopf Popover
+  „Alle Minithemen“; Nacharbeit ohne Tutor-Prompt (nur „Minithemen kopieren“; `TUTOR_PROMPT` ungenutzt).
+  Wissensstand: Aufklapper „Punkte je Minithema“ (Suche, Sortieren nach Vorlesung/Punkte/Priorität, „6/10“,
+  Priorität, zuletzt gefragt). VWL-Tutorium (`points.is_tutorial`: exercise_id „tut:…“): gut +1, sonst 0, je Tag
+  höchstens einmal; zählt nicht für `mastery.in_exercise` (Klausurnähe). Quiz: je Minithema der Frage Auswahl
+  Prio 1/2/3/Streichen neben „V2 MT 45“ (`session_ui._prio_pickers` → `points.set_own` = eigene Priorität).
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

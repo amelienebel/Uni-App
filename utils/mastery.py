@@ -376,8 +376,8 @@ def exercise_tasks(data: dict, mt: dict, exercise_id: str) -> list[str]:
 
 
 def in_exercise(data: dict, mt: dict) -> bool:
-    """Minithema kam in einem Übungsblatt dran → klausurrelevanter (wird stärker gewichtet)."""
-    return bool(exercise_hits(data, mt))
+    """Minithema kam in einem Übungsblatt dran → klausurrelevanter (wird stärker gewichtet). Tutorium zählt nicht."""
+    return any(not _points.is_tutorial(h.get("exercise_id")) for h in exercise_hits(data, mt))
 
 
 def has_open_flag(data: dict, mt: dict) -> bool:

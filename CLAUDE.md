@@ -408,6 +408,26 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   höchstens einmal; zählt nicht für `mastery.in_exercise` (Klausurnähe). Quiz: je Minithema der Frage Auswahl
   Prio 1/2/3/Streichen neben „V2 MT 45“ (`session_ui._prio_pickers` → `points.set_own` = eigene Priorität).
 
+## CSV-Import der Klausuranalyse (fertig, 29.12.2026)
+- Reiter „Priorität“ → „CSV importieren“ (`utils/csv_import.py`, `views/module_tabs/csv_import_section.py`), für jedes
+  Modul, ohne KI; der Word-Import bleibt daneben. Zwei Dateien (`;`, UTF-8, an der Kopfzeile erkannt): Minithemen
+  (Schlüssel V + MT) → `priority[mt]` analysis/block/teilthema/beleg, nie `own`; Übungsaufgaben (Blatt + Aufgabe) →
+  `analysis_tasks` mit `source: "csv"`. Vorschau (neu/geändert/unverändert/nicht zuzuordnen/Name weicht ab/von Hand
+  geändert, Aufgabe → Blatt-Teil, Punkte vorher/nachher mit den 10 größten Änderungen), erst dann Speichern: Backup
+  `vor-csv-<Modul>_<Zeit>`, Prüfsumme über alle übrigen Felder; ohne Änderungen wird nichts gespeichert. Abweichende Namen
+  nur nach Auswahl „Trotzdem übernehmen“ (`same_name`: nur Schreibweise von Formeln darf abweichen). Unbekannte
+  Nummern werden nur gelistet, nie angelegt. Verfall gilt rückwirkend mit den neuen Prioritäten (Wunsch der Nutzerin).
+- Word-Datei als Dokument: Typ „analyse“ (`csv_import.save_docx`), nur Datei ohne Text, nie an die KI.
+- „Streichen“ im Quiz (`sessions.plan_quiz_v2`, alle Module mit neuen Punkten): erst wenn alle Prio 1–3 mindestens einmal
+  gefragt wurden, dann höchstens eine Frage je Quiz am Ende; Freies Üben unverändert.
+- Geteilte Blätter („(A1–A4)“ / „(A5–A9)“): `planner._sheet_parts` → `ex["sheet_part"]`, `sheet_paste.in_part`;
+  Zusatzaufgaben außerhalb der Bereiche gehören zum letzten Teil – jede Aufgabe genau einmal.
+- 2. Durchgang bei CSV-Aufgaben (`second_round.planned_csv`): wiederholen immer; optional nur bei Klausurnähe mittel
+  UND „unsicher“; gering und überspringen nie automatisch. Von Hand über „Im Plan“ auf der Übungsseite. Module ohne CSV
+  behalten die alte Regel. Optionale Aufgaben erst nach den schon freigegebenen „wiederholen“ des Moduls
+  (`dayplan.allocate`). Einheiten ohne Blattnummer nach CSV-Import nur auf Wunsch (`second_round_on`).
+- Das Repo ist öffentlich: Analyse-Dateien der Nutzerin nie einchecken. Tests: `tests/test_csv_import.py`.
+
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als
   Maßstab ein (`learning.exam_style_material`), was relevant ist. Kurze Karten, Anzahl nach Ermessen (keine feste

@@ -397,13 +397,20 @@ def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date
     """Teil 2 (ohne KI): Gewicht = Faktor × (Ziel − Punkte), sichere Themen mit Mindestlücke.
     Reihenfolge: offene Blatt-Schwäche „lief schlecht“ → neue Minithemen (Quote wie bisher) → nach Gewicht (bei
     Gleichstand länger nicht gefragt zuerst). Heute schon Gefragtes nur, wenn nichts anderes übrig ist; nie mehr als
-    zwei Fragen derselben Vorlesung hintereinander. `only` = freies Üben mit ausgewählten Minithemen."""
+    zwei Fragen derselben Vorlesung hintereinander. `only` = freies Üben mit ausgewählten Minithemen.
+    Priorität „Streichen“: erst, wenn alle Minithemen mit Prio 1–3 mindestens einmal dran waren – dann höchstens eine
+    Frage je Quiz, am Ende; mehr nur, wenn es sonst zu wenige Minithemen gibt."""
     day = day or today()
     cfg = _points.config(settings)
     order = {lec["id"]: i for i, lec in enumerate(lecs)}
     mts = [m for m in topics.minitopics(data) if m["lecture_id"] in order and (only is None or m["id"] in only)]
-    pts = {m["id"]: _points.points(data, m, day, cfg) for m in mts}
-    w = {m["id"]: _points.weight(data, m, cfg, pts[m["id"]]) for m in mts}
+    dropped = [] if only is not None else [m for m in mts if _points.priority(data, m) == "streichen"]
+    dropped_ids = {m["id"] for m in dropped}
+    mts = [m for m in mts if m["id"] not in dropped_ids]
+    if any(not mastery.covered(data, m) for m in mts):
+        dropped = []
+    pts = {m["id"]: _points.points(data, m, day, cfg) for m in mts + dropped}
+    w = {m["id"]: _points.weight(data, m, cfg, pts[m["id"]]) for m in mts + dropped}
     fresh = [m for m in mts if not mastery.asked_on(data, m, day)]
     chosen: list[dict] = []
     ids: set[str] = set()
@@ -424,8 +431,14 @@ def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date
     if only is None:
         take([m for m in by_weight if mastery.open_flag_kind(data, m) == "schlecht"], n)
         take(new, len(chosen) + new_quota)
+    rare = sorted([m for m in dropped if not mastery.asked_on(data, m, day)],
+                  key=lambda m: (mastery.covered(data, m), -w[m["id"]], mastery.last_asked(data, m),
+                                 order[m["lecture_id"]]))
+    take(by_weight, n - 1 if rare else n)
+    take(rare[:1], n)
     take(by_weight, n)
-    take(sorted(mts, key=lambda m: -w[m["id"]]), n)  # nur noch heute Gefragtes übrig
+    take(rare, n)
+    take(sorted(mts + dropped, key=lambda m: -w[m["id"]]), n)  # nur noch heute Gefragtes übrig
     result: list[dict] = []
     pool = list(chosen)
     while pool:
@@ -433,6 +446,7 @@ def plan_quiz_v2(data: dict, lecs: list[dict], n: int, settings: dict, day: date
                                                                   == m["lecture_id"])), pool[0])
         pool.remove(pick)
         result.append(pick)
+    result.sort(key=lambda m: m["id"] in dropped_ids)  # „Streichen“ zuletzt
     slots = []
     for mt in result:
         slot = _slot(data, mt, settings, fmt)

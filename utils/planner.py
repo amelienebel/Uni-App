@@ -69,8 +69,26 @@ def lectures_of(module_cfg: dict) -> list[dict]:
 def exercises_of(module_cfg: dict) -> list[dict]:
     """Übungsblätter mit fester Nummer (index); `removed` (z. B. Fragestunde ohne Aufgaben) fällt weg, die Nummern
     der anderen bleiben gleich."""
-    return [{**ex, "week_of": _d(ex["week_of"]), "due": _d(ex["due"]) if ex.get("due") else None, "index": i}
-            for i, ex in enumerate(module_cfg.get("exercises", [])) if not ex.get("removed")]
+    out = [{**ex, "week_of": _d(ex["week_of"]), "due": _d(ex["due"]) if ex.get("due") else None, "index": i}
+           for i, ex in enumerate(module_cfg.get("exercises", [])) if not ex.get("removed")]
+    return _sheet_parts(out)
+
+
+def _sheet_parts(exs: list[dict]) -> list[dict]:
+    """Geteilte Blätter („Blatt 2: … (A1–A4)“, „(A5–A9)“): `sheet_part` = eigener Bereich, Bereiche der anderen Teile
+    und ob es der letzte Teil ist (er bekommt die Zusatzaufgaben außerhalb aller Bereiche)."""
+    groups: dict[str, list[tuple[dict, tuple[int, int]]]] = {}
+    for ex in exs:
+        m = re.search(r"\bblatt\s*(\d+).*\(A(\d+)(?:\s*[-–]\s*A?(\d+))?\)", ex.get("title", ""), re.I)
+        if m:
+            groups.setdefault(m.group(1), []).append((ex, (int(m.group(2)), int(m.group(3) or m.group(2)))))
+    for parts in groups.values():
+        if len(parts) < 2:
+            continue
+        last = max(r[1] for _, r in parts)
+        for ex, own in parts:
+            ex["sheet_part"] = {"range": own, "others": [r for e, r in parts if e is not ex], "last": own[1] == last}
+    return exs
 
 
 def tasks_of(module_cfg: dict) -> list[dict]:

@@ -131,14 +131,17 @@ def _points_table(module_id: str, data: dict, lecs: list[dict]) -> None:
             tgt = points.target(data, m, cfg) if active else mastery.POINTS_SURE
             prio = points.priority(data, m)
             last = mastery.last_asked(data, m)
+            info = points.prio_entry(data, m["id"])
             rows.append({"MT": mtlabel.ref(data, m), "Minithema": m["title"], "Thema": m.get("topic", ""),
                          "Punkte": f"{pts}/{tgt}", "Priorität": points.PRIO_LABELS.get(prio, prio),
                          "Zuletzt gefragt": date.fromisoformat(last[:10]).strftime("%d.%m.%Y") if last else "nie",
+                         "Themenblock": info.get("block", ""), "Teilthema": info.get("teilthema", ""),
+                         "Beleg": info.get("beleg", ""),
                          "_vl": nums[m["lecture_id"]], "_nr": topics._nr_key(topics.mt_nr(m)),
                          "_fehlend": pts - tgt, "_prio": points.PRIOS.index(prio) if prio in points.PRIOS else 9})
         if query.strip():
             q = query.strip().lower()
-            rows = [r for r in rows if q in f"{r['MT']} {r['Minithema']} {r['Thema']}".lower()]
+            rows = [r for r in rows if q in f"{r['MT']} {r['Minithema']} {r['Thema']} {r['Themenblock']} {r['Teilthema']}".lower()]
         keyf = {"Vorlesung": lambda r: (r["_vl"], r["_nr"]), "Punkte": lambda r: (r["_fehlend"], r["_vl"], r["_nr"]),
                 "Priorität": lambda r: (r["_prio"], r["_fehlend"], r["_vl"], r["_nr"])}[sort]
         rows.sort(key=keyf)

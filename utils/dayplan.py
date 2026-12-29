@@ -232,6 +232,9 @@ def allocate(free: dict[date, list[tuple[datetime, datetime]]], items: list[Item
         for it in sorted(optional, key=lambda x: (x.due, x.prio)):
             if it.key in out["day_of"] or (it.not_before or d) > d or d > it.due:
                 continue
+            # erst „wiederholen“ (schon freigegebene Blätter des Moduls), dann „optional“
+            if any(p.kind == it.kind and p.module_id == it.module_id and (p.not_before or d) <= d for p in pending):
+                continue
             if it.left <= day.capacity() - reserve and day.slots:
                 put(it, it.left)
         if quiz_minutes and day.slots:

@@ -300,6 +300,8 @@ def _toggle_second(module_id: str, ex_id: str, widget_key: str) -> None:
     if st.session_state[widget_key]:
         if ex_id in off:
             off.remove(ex_id)
+        if ex_id not in data.setdefault("second_round_on", []):
+            data["second_round_on"].append(ex_id)
     elif ex_id not in off:
         off.append(ex_id)
     save_module(module_id)
@@ -341,16 +343,21 @@ def _task_choices(cfg: dict, module_id: str, ex: dict) -> None:
     rows = second_round.rows(cfg, module_id, data, ex)
     if not rows:
         return
-    repeat = [r["task"] for r in rows if r["choice"] == "wiederholen"]
-    st.markdown(f"**Aufgaben** · wiederholen: {', '.join(repeat) or 'keine'}")
-    df = pd.DataFrame([{"Aufgabe": r["task"], "Analyse": r["analysis"] or "ohne Analyse",
-                        "1. Durchgang": r["stage"] or "–", "Vorschlag": r["reco"], "Auswahl": r["choice"],
-                        "Von dir": r["own"], "Grund": r["grund"]} for r in rows])
+    repeat = [r["task"] for r in rows if r["planned"] and r["choice"] == "wiederholen"]
+    optional = [r["task"] for r in rows if r["planned"] and r["choice"] == "optional"]
+    st.markdown(f"**Aufgaben im Plan** · wiederholen: {', '.join(repeat) or 'keine'} · "
+                f"optional: {', '.join(optional) or 'keine'}")
+    df = pd.DataFrame([{"Aufgabe": r["task"], "Im Plan": r["planned"], "Analyse": r["analysis"] or "ohne Analyse",
+                        "Klausurnähe": r["naehe"] or "–", "1. Durchgang": r["stage"] or "–", "Vorschlag": r["reco"], "Auswahl": r["choice"],
+                        "Von dir": r["own"], "Grund": r["grund"], "Minithemen": r["mts"] or "–"} for r in rows])
     ver = st.session_state.get(f"r2t_ver_{ex['id']}", 0)
     edited = st.data_editor(
         df, hide_index=True, width="stretch", key=f"r2t_{ex['id']}_{ver}",
         column_config={"Aufgabe": st.column_config.TextColumn(disabled=True),
                        "Analyse": st.column_config.TextColumn(disabled=True),
+                       "Im Plan": st.column_config.CheckboxColumn(width="small"),
+                       "Klausurnähe": st.column_config.TextColumn(disabled=True),
+                       "Minithemen": st.column_config.TextColumn(disabled=True, width="medium"),
                        "1. Durchgang": st.column_config.TextColumn(disabled=True),
                        "Vorschlag": st.column_config.TextColumn(disabled=True),
                        "Auswahl": st.column_config.SelectboxColumn(options=list(second_round.CHOICES), required=True),
@@ -360,6 +367,10 @@ def _task_choices(cfg: dict, module_id: str, ex: dict) -> None:
     for r, (_, new) in zip(rows, edited.iterrows()):
         if r["own"] and not new["Von dir"]:
             second_round.set_choice(module_id, ex, r["task"], None)
+            changed = True
+        elif bool(new["Im Plan"]) != r["planned"]:
+            choice = "überspringen" if r["planned"] else "wiederholen" if r["reco"] == "wiederholen" else "optional"
+            second_round.set_choice(module_id, ex, r["task"], choice)
             changed = True
         elif new["Auswahl"] != r["choice"] or (new["Von dir"] and not r["own"]):
             second_round.set_choice(module_id, ex, r["task"], new["Auswahl"])

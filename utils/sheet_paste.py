@@ -251,7 +251,29 @@ def analysis_tasks(data: dict, ex: dict) -> list[dict]:
     if nr is None:
         return []
     return [t for t in data.get("analysis_tasks") or []
-            if re.sub(r"(?i)^\s*(?:übungs)?blatt\s*", "", t.get("blatt", "")).strip() == nr]
+            if re.sub(r"(?i)^\s*(?:übungs)?blatt\s*", "", t.get("blatt", "")).strip() == nr
+            and in_part(t.get("aufgabe", ""), ex)]
+
+
+def _task_nr(task: str) -> int | None:
+    m = re.match(r"\s*A?(?:ufgabe)?\s*(\d+)", task or "", re.I)
+    return int(m.group(1)) if m else None
+
+
+def outside_ranges(task: str, ex: dict) -> bool:
+    """Zusatzaufgabe eines geteilten Blatts: in keinem der Bereiche (A1–A4, A5–A9 …)."""
+    part, n = ex.get("sheet_part"), _task_nr(task)
+    return bool(part) and (n is None or not any(a <= n <= b for a, b in [part["range"], *part["others"]]))
+
+
+def in_part(task: str, ex: dict) -> bool:
+    """Gehört die Aufgabe zu diesem Teil des Blatts? Zusatzaufgaben gehören zum letzten Teil."""
+    part = ex.get("sheet_part")
+    if not part:
+        return True
+    if outside_ranges(task, ex):
+        return part["last"]
+    return part["range"][0] <= _task_nr(task) <= part["range"][1]
 
 
 def task_mts(cfg: dict, module_id: str, data: dict, task: dict) -> list[dict]:

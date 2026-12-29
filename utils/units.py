@@ -200,7 +200,15 @@ def has_second_round(ex: dict) -> bool:
 
 
 def second_round_on(data: dict, ex: dict) -> bool:
-    return has_second_round(ex) and ex["id"] not in (data.get("second_round_off") or [])
+    """Einplanen? Einheiten ohne Blattnummer (z. B. „Einführung“) haben nach dem CSV-Import keine Aufgaben und werden
+    nur noch auf Wunsch eingeplant (data["second_round_on"])."""
+    if not has_second_round(ex) or ex["id"] in (data.get("second_round_off") or []):
+        return False
+    if any(t.get("source") == "csv" for t in data.get("analysis_tasks") or []):
+        from utils import sheet_paste
+
+        return sheet_paste.sheet_nr(ex) is not None or ex["id"] in (data.get("second_round_on") or [])
+    return True
 
 
 def second_round_key(ex: dict) -> str:

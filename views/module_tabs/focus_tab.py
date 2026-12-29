@@ -8,6 +8,7 @@ import streamlit as st
 
 from utils import ai, focus, mastery, points, sessions, topics
 from utils.storage import load_module
+from views.module_tabs import csv_import_section
 
 def _split_section(module_id: str, data: dict, lecs: list[dict]) -> None:
     """Zu große Minithemen teilen: Vorschläge ohne KI, jede Teilung einzeln bestätigen."""
@@ -103,7 +104,8 @@ def render(cfg: dict, module: dict, lecs: list[dict]) -> None:
     mts = topics.minitopics(data)
     if not mts:
         return
-    _import_section(cfg, module_id, data)
+    csv_import_section.render(cfg, module_id)
+    _import_section(cfg, module_id, load_module(module_id))
     _split_section(module_id, load_module(module_id), lecs)
     _priority_table(module_id, load_module(module_id), mts, lecs)
 
@@ -165,14 +167,14 @@ def _priority_table(module_id: str, data: dict, mts: list[dict], lecs: list[dict
             label += " (Block)"
         rows.append({"id": m["id"], "MT": f"V{nr.get(m['lecture_id'], '?')} MT {topics.mt_nr(m)}",
                      "Minithema": m["title"],
-                     "Block": e.get("block", ""), "Analyse": label,
+                     "Block": e.get("block", ""), "Teilthema": e.get("teilthema", ""), "Analyse": label,
                      "Eigene": points.PRIO_LABELS.get(e.get("own"), "–"),
                      "Punkte": f"{mastery.points(data, m)}/{points.target(data, m, cfg)}",
                      "Beleg": e.get("beleg", "")})
     df = pd.DataFrame([{k: v for k, v in r.items() if k != "id"} for r in rows])
     key = f"prio_ed_{module_id}_{st.session_state.get(f'prio_ver_{module_id}', 0)}"
     st.data_editor(df, key=key, hide_index=True, width="stretch",
-                   disabled=["MT", "Minithema", "Block", "Analyse", "Punkte", "Beleg"],
+                   disabled=["MT", "Minithema", "Block", "Teilthema", "Analyse", "Punkte", "Beleg"],
                    on_change=_apply_prio, args=(module_id, key, rows),
                    column_config={"MT": st.column_config.TextColumn(width="small"),
                                   "Eigene": st.column_config.SelectboxColumn(options=OWN_OPTIONS, required=True),

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 
-from utils import calendar_feed, planner, second_round, units
+from utils import calendar_feed, planner, second_round, task_names, units
 from utils.config import get_module
 from utils.storage import (get_exam_date, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, semester_dates, today)
@@ -86,12 +86,13 @@ def module_items(cfg: dict, module_id: str, data: dict | None = None) -> list[di
                         "short": f"{ex['title']} – 2. Durchgang", "order": len(out)})
             continue
         repeat, optional, total = parts
+        has_nr = "blatt" in ex["title"].lower()
         if repeat:  # nur „wiederholen“ fest einplanen, Dauer nach Anteil der Aufgaben
-            title = f"{ex['title']} – 2. Durchgang: {', '.join(repeat)}"
+            title = f"{ex['title']} – 2. Durchgang: {task_names.labels_text(data, ex, repeat, not has_nr)}"
             out.append({**base, "key": units.second_round_key(ex), "title": title, "short": title,
                         "order": len(out), "share": len(repeat) / total, "tasks": repeat})
         if optional:  # „optional“ nur bei Restzeit, nie überfällig
-            title = f"{ex['title']} – 2. Durchgang optional: {', '.join(optional)}"
+            title = f"{ex['title']} – 2. Durchgang optional: {task_names.labels_text(data, ex, optional, not has_nr)}"
             out.append({**base, "key": units.second_round_key(ex) + ":opt", "title": title, "short": title,
                         "order": len(out), "share": len(optional) / total, "tasks": optional, "optional": True})
     for i, title in enumerate((module.get("exam_prep") or {}).get("extra", []), start=1):

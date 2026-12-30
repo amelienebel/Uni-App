@@ -51,6 +51,8 @@ def _sessions(module_id: str, ex: dict, session: date, schedule: list[dict], bre
 
 
 def exercises(cfg: dict, module_cfg: dict, data: dict, lecture_list: list[dict] | None = None) -> list[dict]:
+    from utils import sheet_numbers
+
     module_id = module_cfg["id"]
     schedule = get_schedule(cfg)
     breaks = lecture_breaks(cfg)
@@ -66,13 +68,13 @@ def exercises(cfg: dict, module_cfg: dict, data: dict, lecture_list: list[dict] 
             before = [lec for lec in lecture_list if lec["date"] < session and lec.get("chapter_id")]
             chapter_id, auto = (before[-1]["chapter_id"] if before else None), True
         unit = {**ex, "kind": "exercise", "id": uid, "session": session, "chapter_id": chapter_id,
-                "chapter_auto": auto, "plan_key": planner.exercise_key(module_id, ex),
+                "chapter_auto": auto, "sheet_no": sheet_numbers.number_of(data, ex, uid), "plan_key": planner.exercise_key(module_id, ex),
                 "sessions": _sessions(module_id, ex, session, schedule, breaks)}
         result.append(unit)
         tut = tutorials.get(ex["index"])
         if tut:
             sessions = [s for s in unit["sessions"] if s.get("type") == "Tutorium"] or unit["sessions"]
-            result.append({**unit, "id": "tut" + uid[2:], "tutorial": True, "tutorial_nr": tut["tutorial_nr"],
+            result.append({**unit, "id": "tut" + uid[2:], "tutorial": True, "sheet_no": None, "tutorial_nr": tut["tutorial_nr"],
                            "title": planner.tutorial_title(tut), "plan_key": planner.tutorial_key(module_id, ex),
                            "sessions": sessions, "session": sessions[0]["date"]})
     return result

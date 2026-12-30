@@ -106,8 +106,14 @@ def _lectures(cfg: dict, module_id: str, data: dict) -> dict[int, dict]:
     return {lec["nr"]: lec for lec in sessions.lectures(cfg, module_id, data)}
 
 
-def parse(cfg: dict, module_id: str, data: dict, ex: dict, rnd: int = 1, text: str | None = None) -> list[dict]:
+def parse(cfg: dict, module_id: str, data: dict, ex: dict, rnd: int = 1, text: str | None = None,
+          old_names: bool | None = None) -> list[dict]:
     """Zeilen → {key, line, kind, help, help_text, stage, task, refs, mt_ids, missing, no_mt, ai, reason, edited}."""
+    from utils import task_names
+
+    if old_names is None:  # ältere Rückmeldungen erst nach Zustimmung neu lesen
+        old_names = not task_names.confirmed(data, store_key(ex, rnd))
+    known = {} if old_names else task_names.names(data, ex)
     item = entry(data, ex, rnd)
     text = item.get("text", "") if text is None else text
     edits = {**(item.get("edits") or {}), **(item.get("draft") or {})}
@@ -149,13 +155,17 @@ def parse(cfg: dict, module_id: str, data: dict, ex: dict, rnd: int = 1, text: s
         if not found and "refs" not in edit and ai_links.get(key):
             mt_ids, used_ai = list(ai_links[key]), True
         rows.append({"key": key, "line": raw.strip(), "kind": kind, "help": hst, "help_text": htext,
-                     "stage": stage, "task": task_name(raw), "refs": found, "mt_ids": mt_ids, "missing": missing,
+                     "stage": stage, "task": task_names.read(raw, known), "refs": found, "mt_ids": mt_ids, "missing": missing,
                      "no_mt": no_mt or not found, "ai": used_ai, "reason": _reason(raw), "edited": bool(edit)})
     return rows
 
 
 def save_text(module_id: str, ex: dict, rnd: int, text: str) -> None:
+    from utils import task_names
+
     data = load_module(module_id)
+    if not has_paste(data, ex, rnd):  # neue Rückmeldung: Aufgabennamen gleich richtig lesen
+        task_names.confirm(data, store_key(ex, rnd))
     item = data.setdefault("sheet_paste", {}).setdefault(store_key(ex, rnd), {})
     item.update({"text": text.strip(), "updated_at": now_iso()})
     item.pop("draft", None)
@@ -241,6 +251,8 @@ def map_missing(cfg: dict, module_id: str, ex: dict, rnd: int = 1) -> int:
 # --- Aufgaben aus der Analyse ------------------------------------------------------------------
 
 def sheet_nr(ex: dict) -> str | None:
+    if ex.get("sheet_no"):  # eigenes Feld (utils/sheet_numbers.py), sonst aus dem Namen
+        return ex["sheet_no"]
     m = re.search(r"(?:übungs)?blatt\s*(\d+(?:\.\d+)?)|case\s*(\d+(?:\.\d+)?)", ex.get("title", ""), re.I)
     return (m.group(1) or m.group(2)) if m else None
 
@@ -351,6 +363,9 @@ def task_stages(cfg: dict, module_id: str, data: dict, ex: dict) -> dict[str, st
                 cur = out.get(r["task"])
                 out[r["task"]] = r["stage"] if cur is None else min(cur, r["stage"], key=STAGES.index)
         return out
+    from utils import task_names
+
+    known = task_names.names(data, ex) if task_names.confirmed(data, ex["id"]) else {}
     for mt_id, e in (data.get("mastery") or {}).items():
         kinds = [f["kind"] for f in e.get("exercise_flags") or [] if f.get("exercise_id") == ex["id"]
                  and f.get("kind") in KIND_STAGE]
@@ -360,7 +375,7 @@ def task_stages(cfg: dict, module_id: str, data: dict, ex: dict) -> dict[str, st
         for h in e.get("exercise_hits") or []:
             if h.get("exercise_id") == ex["id"]:
                 for t in h.get("tasks", []):
-                    name = task_name(t) or t
+                    name = task_names.read(t, known) or t
                     cur = out.get(name)
                     out[name] = stage if cur is None else min(cur, stage, key=STAGES.index)
     return out

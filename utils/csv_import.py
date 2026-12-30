@@ -172,7 +172,8 @@ def preview(cfg: dict, module_id: str, data: dict, mt_rows: list[dict] | None = 
         tasks.append({"key": key, "status": status, "new": new,
                       "no_refs": not refs and not re.search(r"kein\s*MT", r["MT-Nummer(n)"], re.I),
                       "missing_refs": [f"V{lec} MT {nr}" for lec, nr in refs if nr not in numbered.get(lec, {})]})
-    pv = {"mts": mts, "tasks": tasks, "bad": bad}
+    pv = {"mts": mts, "tasks": tasks, "bad": bad,
+          "stale": [t for k, t in stored.items() if k not in seen] if task_rows else []}  # nur zeigen, nie selbst löschen
     pv["parts"] = sheet_parts(cfg, module_id, after(data, pv), {t["key"] for t in tasks})
     return pv
 
@@ -190,6 +191,25 @@ def sheet_parts(cfg: dict, module_id: str, data: dict, keys: set | None = None) 
     return [{"blatt": k[0], "aufgabe": k[1], "units": [ex["title"] for ex in found.get(k, [])],
              "outside": any(sheet_paste.outside_ranges(k[1], ex) for ex in found.get(k, []))}
             for k in (task_key(t) for t in data.get("analysis_tasks") or []) if keys is None or k in keys]
+
+
+def remove_tasks(module_id: str, keys: set[tuple[str, str]]) -> int:
+    """Alte Aufgaben löschen, die die Nutzerin ausgewählt hat (vorher Backup). Sonst ändert sich nichts."""
+    from datetime import datetime
+
+    from utils import migration
+    from utils.storage import load_module, save_module
+
+    data = load_module(module_id)
+    tasks = data.get("analysis_tasks") or []
+    keep = [t for t in tasks if task_key(t) not in keys]
+    if len(keep) == len(tasks):
+        return 0
+    migration.make_backup(f"vor-aufgaben-loeschen-{module_id}_{datetime.now():%Y-%m-%d_%H%M%S}",
+                          reason="Backup vor dem Löschen alter Übungsaufgaben")
+    data["analysis_tasks"] = keep
+    save_module(module_id)
+    return len(tasks) - len(keep)
 
 
 def changes(pv: dict) -> int:

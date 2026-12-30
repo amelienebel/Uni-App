@@ -649,7 +649,7 @@ def test_second_round_per_task(monkeypatch):
     assert {r["task"]: r for r in sr.rows(cfg, "mathe", data, ex)}["A3"]["choice"] == "optional"
     items = [it for it in exam_prep.module_items(cfg, "mathe", data) if it.get("unit_id") == ex["id"]]
     assert [it.get("optional", False) for it in items] == [False, True]
-    assert items[0]["key"] == units.second_round_key(ex) and items[0]["title"].endswith("A1, A2")
+    assert items[0]["key"] == units.second_round_key(ex) and items[0]["title"].endswith("Aufgabe 1, 2")
     assert items[0]["share"] == 0.5
 
 

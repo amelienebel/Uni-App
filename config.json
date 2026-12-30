@@ -558,46 +558,55 @@
         },
         {
           "week_of": "2026-10-19",
+          "sheet_no": "1",
           "chapter_id": "k1",
           "title": "Übungsaufgaben 1-1 und 1-2"
         },
         {
           "week_of": "2026-10-26",
+          "sheet_no": "2",
           "chapter_id": "k1",
           "title": "Übungsaufgaben 1-3, 1-4, 1-5 · Case 1.1–1.3"
         },
         {
           "week_of": "2026-11-02",
+          "sheet_no": "3",
           "chapter_id": "t1",
           "title": "Grundlagen Handelsrecht und Bilanzaufbau"
         },
         {
           "week_of": "2026-11-09",
+          "sheet_no": "4",
           "chapter_id": "t2",
           "title": "Grundlagen Buchungstechnik"
         },
         {
           "week_of": "2026-11-16",
+          "sheet_no": "5",
           "chapter_id": "t3",
           "title": "Typisierung von Geschäftsvorfällen (Do keine Übung – nur Mi 18.11.)"
         },
         {
           "week_of": "2026-11-23",
+          "sheet_no": "6",
           "chapter_id": "t4",
           "title": "Buchungstechnik Vorräte, Steuern und Absatz"
         },
         {
           "week_of": "2026-11-30",
+          "sheet_no": "7",
           "chapter_id": "t5",
           "title": "Buchungstechnik für besondere Geschäftsvorfälle"
         },
         {
           "week_of": "2026-12-07",
+          "sheet_no": "8",
           "chapter_id": "t6",
           "title": "Einführung in die Unternehmensbesteuerung"
         },
         {
           "week_of": "2026-12-14",
+          "sheet_no": "9",
           "chapter_id": "k2",
           "title": "Übungsaufgabe 2-1 · Case 2.1–2.3"
         },

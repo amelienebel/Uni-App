@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from utils import mtlabel
-from utils import planner
+from utils import mtlabel, planner, sheet_numbers, task_names
 from utils.config import WEEKDAYS_SHORT, get_module
 from utils.storage import chapter_label, get_schedule, lecture_breaks, load_module, load_todos, save_module
 from utils.units import (has_second_round, related_lectures, second_round_key,
@@ -17,6 +16,23 @@ def _set_chapter(module_id: str, unit_id: str, widget_key: str) -> None:
     data = load_module(module_id)
     data.setdefault("exercise_chapters", {})[unit_id] = st.session_state[widget_key]
     save_module(module_id)
+
+
+def _sheet_number(cfg: dict, module_id: str, ex: dict) -> None:
+    """Blattnummer für den CSV-Import ansehen und ändern."""
+    if not has_second_round(ex) or ex.get("sheet_part"):
+        return
+    nr = sheet_numbers.current(ex)
+    with st.popover(f"Blattnummer: {nr or 'keine'}", icon=":material/tag:"):
+        with st.form(f"sheetnr_{module_id}_{ex['id']}", border=False):
+            value = st.text_input("Blattnummer", ex.get("sheet_no") or "", placeholder=nr or "z. B. 10")
+            if st.form_submit_button("Speichern", icon=":material/save:"):
+                try:
+                    sheet_numbers.save(cfg, module_id, {ex["id"]: value})
+                except ValueError as exc:
+                    st.error(str(exc))
+                else:
+                    st.rerun()
 
 
 def _fmt_refs(refs: list) -> str:
@@ -113,7 +129,7 @@ def _paste_preview(cfg: dict, module_id: str, ex: dict, rnd: int) -> None:
     sk = f"{ex['id']}_{rnd}"
     with st.expander(head, icon=":material/table_rows:",
                      expanded=bool(open_rows or ai_rows or sheet_paste.has_draft(data, ex, rnd))):
-        df = pd.DataFrame([{"Zeile": r["line"], "Aufgabe": r["task"], "Stufe": r["stage"],
+        df = pd.DataFrame([{"Zeile": r["line"], "Aufgabe": task_names.label(data, ex, r["task"]), "Stufe": r["stage"],
                             "MT": _fmt_refs(r["refs"]), "Minithemen": " | ".join(titles.get(i, i) for i in r["mt_ids"]),
                             "Hilfe": r["help_text"] or "–", "Hinweis": hint(r)} for r in rows])
         ver = st.session_state.get(f"exprev_ver_{sk}", 0)
@@ -229,7 +245,7 @@ def _sheet_topics(cfg: dict, module_id: str, ex: dict, lecs: list[dict]) -> None
                 color = mastery.EXERCISE_COLORS.get(rating, "#9AA3AF")
                 texts = [f["text"] for f in mastery.peek(data, mt["id"])["exercise_flags"]
                          if f.get("exercise_id") == ex["id"] and f["kind"] == rating and f.get("text")]
-                tasks = ", ".join(t.split(":")[0] for t in hits.get(mt["id"], []))
+                tasks = task_names.labels_text(data, ex, [t.split(":")[0] for t in hits.get(mt["id"], [])])
                 line = f"**{mtlabel.label(data, mt)}**" + (f" · {tasks}" if tasks else "")
                 if rating:
                     line += f" · {mastery.EXERCISE_KINDS[rating]}" + (f": {' | '.join(texts)}" if texts else "")
@@ -252,6 +268,7 @@ def render(cfg: dict, module_id: str, ex: dict, lecs: list[dict], exs: list[dict
 
     st.markdown(f"## :material/edit_note: {ex['title']}")
     st.caption(f"Besprechung: {session_text(ex)}")
+    _sheet_number(cfg, module_id, ex)
 
     wkey = f"exdone_{module_id}_{ex['id']}"
     due = planner.exercise_due(get_module(cfg, module_id), ex, get_schedule(cfg), lecture_breaks(cfg))
@@ -345,15 +362,15 @@ def _task_choices(cfg: dict, module_id: str, ex: dict) -> None:
         return
     repeat = [r["task"] for r in rows if r["planned"] and r["choice"] == "wiederholen"]
     optional = [r["task"] for r in rows if r["planned"] and r["choice"] == "optional"]
-    st.markdown(f"**Aufgaben im Plan** · wiederholen: {', '.join(repeat) or 'keine'} · "
-                f"optional: {', '.join(optional) or 'keine'}")
-    df = pd.DataFrame([{"Aufgabe": r["task"], "Im Plan": r["planned"], "Analyse": r["analysis"] or "ohne Analyse",
+    st.markdown(f"**Aufgaben im Plan** · wiederholen: {task_names.labels_text(data, ex, repeat) or 'keine'} · "
+                f"optional: {task_names.labels_text(data, ex, optional) or 'keine'}")
+    df = pd.DataFrame([{"Aufgabe": task_names.label(data, ex, r["task"]), "Im Plan": r["planned"], "Analyse": r["analysis"] or "ohne Analyse",
                         "Klausurnähe": r["naehe"] or "–", "1. Durchgang": r["stage"] or "–", "Vorschlag": r["reco"], "Auswahl": r["choice"],
                         "Von dir": r["own"], "Grund": r["grund"], "Minithemen": r["mts"] or "–"} for r in rows])
     ver = st.session_state.get(f"r2t_ver_{ex['id']}", 0)
     edited = st.data_editor(
         df, hide_index=True, width="stretch", key=f"r2t_{ex['id']}_{ver}",
-        column_config={"Aufgabe": st.column_config.TextColumn(disabled=True),
+        column_config={"Aufgabe": st.column_config.TextColumn(disabled=True, width=140),
                        "Analyse": st.column_config.TextColumn(disabled=True),
                        "Im Plan": st.column_config.CheckboxColumn(width="small"),
                        "Klausurnähe": st.column_config.TextColumn(disabled=True),

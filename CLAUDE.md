@@ -428,6 +428,19 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   (`dayplan.allocate`). Einheiten ohne Blattnummer nach CSV-Import nur auf Wunsch (`second_round_on`).
 - Das Repo ist öffentlich: Analyse-Dateien der Nutzerin nie einchecken. Tests: `tests/test_csv_import.py`.
 
+## Blattnummern und Aufgabennamen (fertig, 30.12.2026)
+- `utils/sheet_numbers.py`: Blattnummer je Übung als eigenes Feld – Vorgabe `config.json` → `exercises[].sheet_no` (ExRW
+  1–9), eigene Eingabe `data["sheet_numbers"][ex_id]` (Vorrang, "" = leer), gesetzt in `units.exercises` als
+  `ex["sheet_no"]`; `sheet_paste.sheet_nr` nimmt zuerst dieses Feld, sonst den Namen. Je Modul eindeutig, geteilte Blätter
+  laufen nur über den Namen, Tutoriumsblätter haben keine. Eingabe: Übungsseite (Popover „Blattnummer“) und CSV-Vorschau
+  („Blätter ohne Übung“). Erste Änderung je Modul mit Backup `vor-blattnummern-…`.
+- `utils/task_names.py`: Beginnt „Grund“ mit „Aufgabe 1-3:“/„Aufgabe 2.1:“, heißt die Aufgabe überall so, sonst „Blatt 3,
+  Aufgabe 1“. Nur Anzeige, Schlüssel bleibt Blatt + „A1“. Rückmeldungen lesen solche Namen richtig (`read`); vorher
+  gespeicherte behalten die alte Lesart, bis die Nutzerin in der Liste „Falsch gelesene Aufgaben in Rückmeldungen“ (Reiter
+  Priorität, bisher/richtig) auf „Korrigieren“ klickt (`fix`, Backup, `data["task_names_ok"]`). Nie ohne Klick ändern.
+- CSV-Vorschau: gespeicherte Aufgaben, die nicht in der Datei stehen, werden gezeigt und nur nach Auswahl gelöscht
+  (`csv_import.remove_tasks`, Backup). Tests: `tests/test_sheet_numbers.py`. Backups der Nutzerin nie ins Repo.
+
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als
   Maßstab ein (`learning.exam_style_material`), was relevant ist. Kurze Karten, Anzahl nach Ermessen (keine feste

@@ -198,6 +198,42 @@ def task_timer(container, key: str, module_id: str | None, kind: str, title: str
                      on_click=timelog.toggle, args=(key, module_id, kind, title))
 
 
+def pause_controls(key: str, add: bool = True) -> None:
+    """Pause starten/beenden (stoppt den laufenden Timer, „Weiter“ nimmt ihn wieder auf) und nachtragen."""
+    from datetime import datetime, timedelta
+
+    from utils import timelog
+
+    with st.container(key=f"pausebar_{key}", horizontal=True, vertical_alignment="center", gap="small"):
+        p = timelog.pause()
+        if p:
+            st.markdown(f":material/coffee: **Pause** seit {datetime.fromisoformat(p['start']):%H:%M}")
+            task = p.get("resume")
+            if task:
+                st.button(f"Weiter: {md_escape(task.get('title') or task.get('kind') or 'Lernen')}", key=f"pause_go_{key}",
+                          icon=":material/play_arrow:", type="primary", on_click=timelog.end_pause, args=(True,))
+            st.button("Pause beenden", key=f"pause_end_{key}", icon=":material/stop:", on_click=timelog.end_pause)
+            return
+        st.button("Pause starten", key=f"pause_start_{key}", icon=":material/coffee:", on_click=timelog.start_pause)
+        if not add:
+            return
+        with st.popover("Pause nachtragen", icon=":material/add:"):
+            with st.form(f"pause_add_{key}", clear_on_submit=True, border=False):
+                now = timelog.now()
+                day = st.date_input("Tag", value=now.date(), format="DD.MM.YYYY")
+                begin = st.time_input("Beginn", value=max(now - timedelta(minutes=30), datetime.combine(
+                    now.date(), datetime.min.time())).time().replace(second=0), step=300)
+                minutes = st.number_input("Minuten", min_value=5, max_value=300, value=30, step=5)
+                if st.form_submit_button("Speichern", type="primary"):
+                    timelog.add_pause(day, begin, int(minutes))
+                    st.rerun()
+
+
+def md_escape(text: str) -> str:
+    """Sonderzeichen in Knopf-Beschriftungen nicht als Formatierung lesen."""
+    return re.sub(r"([\\`*_\[\]$~])", r"\\\1", text or "")
+
+
 def sort_todos(todos: list[dict]) -> list[dict]:
     """Nach Kategorie, dann Priorität (1 zuerst, ohne zuletzt), dann Frist."""
     return sorted(todos, key=lambda t: (group_of(t), prio_of(t["key"]) or 9, t["due"], t.get("module_id") or ""))
@@ -424,6 +460,29 @@ def open_todo(todo: dict) -> None:
     elif todo.get("kind") in ("Wiederholung", "Klausurvorbereitung"):
         st.session_state[f"mtabs_{module_id}"] = MODULE_TABS[1]
     open_unit(module_id, unit_id)
+
+
+def _open_lecture(module_id: str, day) -> None:
+    from utils import units
+
+    cfg = load_config()
+    open_unit(module_id, units.unit_for_event(cfg, get_module(cfg, module_id), load_module(module_id), "Vorlesung", day))
+
+
+def plan_action(entry: dict) -> tuple | None:
+    """Was ein Klick auf einen Eintrag im Tagesplan/Kalender öffnet: (Callback, args) oder None (z. B. Pause)."""
+    todo, mid = entry.get("todo"), entry.get("module_id")
+    if todo:
+        return (open_todo, (todo,)) if todo.get("module_id") else None
+    if entry["type"] == "quiz":
+        return goto, ("quiz",)
+    if entry["type"] == "lecture" and mid:
+        return _open_lecture, (mid, entry["start"].date())
+    if entry["type"] == "exam":
+        return goto, ("examplan",)
+    if entry["type"] == "event" and mid:
+        return open_unit, (mid, None)
+    return None
 
 
 def ai_hint(feature: str = "Diese Funktion") -> bool:

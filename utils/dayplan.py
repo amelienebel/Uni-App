@@ -10,7 +10,8 @@ feste Termine, Klausuren und von der Nutzerin verschobene Blöcke) gefüllt:
 3. „optional“ (2. Durchgang) in die Restzeit,
 4. alles, was dann noch frei ist, ist Quiz (so lang wie Zeit übrig ist).
 Dauer = Erfahrungswert × 1,1 (auf 5 Min.). Pausen: nach 3 Std. am Stück 30 Min., nach 6 Std. insgesamt eine
-zweite halbe Stunde (grau im Kalender, zählt nicht als Lernzeit). Was nicht passt, rutscht auf den nächsten Tag
+zweite halbe Stunde (grau im Kalender, zählt nicht als Lernzeit); schon gemachte Pausen (`timelog.today_state`) und
+eine gerade laufende Pause werden berücksichtigt. Was nicht passt, rutscht auf den nächsten Tag
 (Frist bleibt sichtbar, verspätet = rot). Für heute zählt nur die Zeit ab jetzt; ein laufender Timer steht vorne.
 """
 
@@ -64,11 +65,12 @@ class Item:
 class _Day:
     """Freie Zeiten eines Tages mit Pausenregel."""
 
-    def __init__(self, day: date, slots: list[tuple[datetime, datetime]], run: int = 0, total: int = 0):
+    def __init__(self, day: date, slots: list[tuple[datetime, datetime]], run: int = 0, total: int = 0,
+                 pauses: int = 0):
         self.day = day
         self.slots = [list(s) for s in slots if s[1] > s[0]]
         self.entries: list[dict] = []
-        self.run, self.total, self.pauses = run, total, 0
+        self.run, self.total, self.pauses = run, total, pauses
         self.last_end: datetime | None = None
         self.mods: dict[str | None, int] = {}
         self.last_mod: str | None = "__none__"
@@ -173,7 +175,7 @@ def allocate(free: dict[date, list[tuple[datetime, datetime]]], items: list[Item
     d = first
     while d <= last:
         st = start_state if d == first else {}
-        day = _Day(d, free.get(d, []), st.get("run", 0), st.get("total", 0))
+        day = _Day(d, free.get(d, []), st.get("run", 0), st.get("total", 0), st.get("pauses", 0))
         out["free_minutes"][d] = day.capacity()
 
         def put(it: Item, want: int) -> None:
@@ -325,6 +327,17 @@ def _memo_key(now: datetime) -> tuple:
     return (now.strftime("%Y-%m-%d %H:%M"), storage.WRITES[0], storage._mtime(storage.TODOS_PATH))
 
 
+def current() -> dict:
+    """Der Tagesplan; die Konfiguration wird nur gelesen, wenn er wirklich neu berechnet werden muss."""
+    import streamlit as st
+
+    from utils import timelog
+    from utils.config import load_config
+
+    memo = st.session_state.get("_dayplan")
+    return memo[1] if memo and memo[0] == _memo_key(timelog.now()) else plan(load_config())
+
+
 def plan(cfg: dict, now: datetime | None = None) -> dict:
     """Der Plan ab jetzt. Zusätzlich zu `allocate`: "windows"/"free" je Tag (für den Kalender), "items" (alle
     Aufgaben mit Minuten), "prep" (Items der Klausurvorbereitung), "source" (Lernzeit-Quelle)."""
@@ -407,11 +420,21 @@ def _build(cfg: dict, now: datetime) -> dict:
         items.remove(it)
 
     # laufender Timer: Aufgabe steht vorne, Rest nach hinten
-    start_state = {"total": int(timelog.day_totals(first, first).get(first, 0))}
+    start_state = timelog.today_state(now)  # Lernzeit seit der letzten Pause, heute insgesamt, gemachte Pausen
+    start_state["run"] = min(start_state["run"], RUN_LIMIT)
+    resting = timelog.pause()
+    if resting:  # laufende Pause: der Rest der halben Stunde steht vorne im Plan
+        left = PAUSE - timelog.elapsed_minutes(resting["start"], now)
+        p0, p1 = datetime.fromisoformat(resting["start"]), start + timedelta(minutes=max(0, left))
+        if p0.date() == first:
+            fixed[first].append({"type": "pause", "start": p0, "end": max(p1, start), "title": "Pause",
+                                 "module_id": None, "running": True})
+        free[first] = calendar_feed.subtract(free[first], [(start, p1)])
+        if left > PAUSE - timelog.PAUSE_COUNTS and start_state["run"]:  # noch zu kurz, um mitgezählt zu sein
+            start_state["pauses"] = 2 if start_state["total"] >= timelog.SECOND_PAUSE_AT else start_state["pauses"] + 1
+        start_state["run"] = 0
     if running:
         el = timelog.elapsed_minutes(running["start"], now)
-        start_state["run"] = min(el, RUN_LIMIT)
-        start_state["total"] += el
         it = next((x for x in items if x.key == running.get("key")), None)
         if it is not None:
             it.running = True

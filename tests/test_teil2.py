@@ -949,3 +949,161 @@ def test_today_timeline_minitopics_tab_and_points_table():
     assert not at.exception, [e.message for e in at.exception]
     assert any("Minithemen" in t.label for t in at.tabs)
     assert any(f"V{lec['nr']} MT 1 Erstes" in c.value for c in at.code)
+
+
+# ---------------------------------------------------------------------------
+# 01.01.2027: Pausen, Mathe-Fristen, anklickbarer Plan, Listen im Ablauf, gemeinsamer Arbeitsspeicher
+# ---------------------------------------------------------------------------
+
+def test_mathe_sheets_due_day_after_discussion():
+    from utils import exam_prep, planner
+
+    cfg, mods, schedule, breaks = _ctx()
+    exs = {ex["title"].split(" –")[0]: ex for ex in planner.exercises_of(mods["mathe"])}
+    due = {k: planner.exercise_due(mods["mathe"], ex, schedule, breaks).isoformat() for k, ex in exs.items()}
+    assert due["Übungsblatt 11"] == "2027-01-12" and due["Übungsblatt 12"] == "2027-01-19"
+    assert due["Übungsblatt 10"] == "2026-12-22" and len(exs) == 12  # kein Blatt 13
+    todos = [t for t in _todos(cfg, schedule, breaks, date(2026, 12, 28), 5)
+             if t["module_id"] == "mathe" and t["kind"] == "Übungsblatt"]
+    assert [t["due"].isoformat() for t in todos] == ["2027-01-12", "2027-01-19"]
+    ev = exam_prep.fixed_events(cfg, date(2027, 1, 25), date(2027, 1, 25), {})
+    assert [(e["title"], e["start"], e["end"]) for e in ev] == [("Mathe Fragestunde", "14:00", "16:00")]
+
+
+def test_break_state_counts_taken_pauses():
+    from datetime import datetime
+
+    from utils.timelog import break_state
+
+    def s(a, b):
+        return datetime(2027, 1, 4, *map(int, a.split(":"))), datetime(2027, 1, 4, *map(int, b.split(":")))
+
+    at = s("12:30", "12:30")[0]
+    assert break_state([s("09:00", "12:00")], [s("12:00", "12:30")], at) == {"run": 0, "total": 180, "pauses": 1}
+    assert break_state([s("09:00", "12:30")], [], at) == {"run": 210, "total": 210, "pauses": 0}
+    # zu kurz zählt nicht, zwei kurze zusammen schon
+    assert break_state([s("09:00", "10:00"), s("10:10", "12:30")], [s("10:00", "10:10")], at)["run"] == 200
+    assert break_state([s("09:00", "10:00"), s("10:15", "11:00"), s("11:15", "12:30")],
+                       [s("10:00", "10:15"), s("11:00", "11:15")], at) == {"run": 75, "total": 180, "pauses": 1}
+    # nach 6 Std. am Stück eine Pause → keine weitere direkt danach
+    late = s("15:30", "15:30")[0]
+    assert break_state([s("09:00", "15:00")], [s("15:00", "15:30")], late)["pauses"] == 2
+
+
+def test_taken_and_running_pause_in_dayplan(monkeypatch):
+    from datetime import datetime
+
+    from utils import dayplan, storage, timelog
+    from utils.config import load_config
+
+    cfg = load_config()
+    storage.load_settings()["study_times"] = ["09:00-19:00"] * 7
+    storage.save_settings()
+    day = date(2027, 1, 9)  # Samstag
+    clock = [datetime(2027, 1, 9, 9, 0)]
+    monkeypatch.setattr(timelog, "now", lambda: clock[0])
+
+    def first_entry():
+        p = dayplan.plan(cfg, clock[0])
+        return p["days"][day][0]
+
+    timelog.start("x", "vwl", "Nacharbeit", "Lernen")
+    clock[0] = datetime(2027, 1, 9, 12, 0)
+    timelog.start_pause()
+    assert timelog.running() is None and timelog.day_totals(day, day)[day] == 180
+    clock[0] = datetime(2027, 1, 9, 12, 10)
+    e = first_entry()
+    assert e["type"] == "pause" and e["running"] and (e["end"].hour, e["end"].minute) == (12, 30)
+    assert dayplan.plan(cfg, clock[0])["days"][day][1]["type"] != "pause"
+    clock[0] = datetime(2027, 1, 9, 12, 30)
+    timelog.end_pause(resume=True)
+    assert timelog.running()["key"] == "x" and timelog.pause() is None
+    assert timelog.pauses(day, day)[0]["minutes"] == 30
+    timelog.stop()
+    assert first_entry()["type"] != "pause"  # Pause ist gemacht – nicht gleich noch eine
+    assert timelog.day_totals(day, day)[day] == 180  # Pause zählt nicht als Lernzeit
+    timelog.delete_pause(timelog.pauses(day, day)[0]["id"])
+    clock[0] = datetime(2027, 1, 9, 12, 2)
+    assert first_entry()["type"] == "pause"  # ohne Pause wäre sie jetzt dran
+
+
+def test_shared_memory_and_external_change():
+    import streamlit as st
+
+    from utils import storage
+
+    data = storage.load_module("vwl")
+    data["marker"] = 1
+    storage.save_module("vwl")
+    st.session_state.pop("_module_vwl", None)  # wie eine neue Sitzung
+    assert storage.load_module("vwl") is data
+    path = storage.MODULE_DIR / "vwl.json"
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["marker"] = 2
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert storage.load_module("vwl")["marker"] == 2  # von außen geändert → neu gelesen
+
+
+def test_calendar_fetch_does_not_block_twice(monkeypatch):
+    import requests
+
+    from utils import calendar_feed as cf
+
+    calls = []
+
+    def fail(url, timeout):
+        calls.append(url)
+        raise requests.ConnectionError("weg")
+
+    monkeypatch.setattr(requests, "get", fail)
+    for store in (cf._cache, cf._failed):
+        monkeypatch.setattr(cf, store is cf._cache and "_cache" or "_failed", {})
+    settings = {"calendar_url": "webcal://example.invalid/x"}
+    for _ in range(3):
+        assert cf.windows(settings, date(2027, 1, 4), date(2027, 1, 5))[1].startswith("fehler")
+    assert len(calls) == 1
+
+
+def test_click_plan_lists_and_minitopics_on_exercise():
+    from streamlit.testing.v1 import AppTest
+
+    from utils import storage, units
+    from utils.config import get_module, load_config
+    from views.common import PAGES, plan_action
+
+    from datetime import datetime
+
+    cfg = load_config()
+    lecs, exs = units.all_units(cfg, get_module(cfg, "mathe"), storage.load_module("mathe"))
+    at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=120)
+    at.session_state["nav"] = PAGES["module"]
+    at.session_state["nav_module"] = "mathe"
+    at.run(timeout=120)
+    assert at.segmented_control(key="abl_view_mathe").value == "Nach Thema"
+    at.segmented_control(key="abl_view_mathe").set_value("Alle Übungen").run(timeout=120)
+    assert sum(1 for b in at.button if (b.key or "").startswith("list_mathe_")) == len(exs)
+    at.segmented_control(key="abl_view_mathe").set_value("Alle Vorlesungen").run(timeout=120)
+    assert sum(1 for b in at.button if (b.key or "").startswith("list_mathe_")) == len(lecs)
+    data = at.session_state["_module_mathe"]
+    data["topics"] = {lecs[0]["id"]: {"topics": [{"id": "t1", "title": "Thema", "minitopics": [
+        {"id": "m1", "title": "Erstes", "nr": "1"}]}]}}
+    at.session_state["unit_mathe"] = exs[0]["id"]
+    at.run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    assert any("V1 MT 1 Erstes" in c.value for c in at.code)
+
+    start = datetime(2027, 1, 25, 14)
+    assert plan_action({"type": "pause", "start": start}) is None
+    assert plan_action({"type": "quiz", "start": start})[1] == ("quiz",)
+    assert plan_action({"type": "event", "start": start, "module_id": "mathe"})[1] == ("mathe", None)
+
+    at.session_state["nav"] = PAGES["today"]
+    at.run(timeout=120)
+    at.button(key="pause_start_today").click().run(timeout=120)
+    assert not at.exception, [e.message for e in at.exception]
+    at.button(key="pause_end_side").click().run(timeout=120)
+    assert not at.exception and at.button(key="pause_start_today")
+    for page in ("week", "time"):
+        at.session_state["nav"] = PAGES[page]
+        at.run(timeout=120)
+        assert not at.exception, [e.message for e in at.exception]

@@ -13,7 +13,7 @@ from utils.config import WEEKDAYS, get_module
 from utils.storage import (in_timetable, days_until_exam, get_schedule, lecture_breaks, load_extra, load_module, load_settings,
                            load_todos, planning_end, semester_dates, today)
 from views import cards_center
-from views.common import today_button, open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
+from views.common import pause_controls, today_button, open_training, park_button, parked_list, NEXT_GROUP, grouped, group_header, prio_button, timer_button, kind_icon, todo_text, custom_todo_form, delete_custom_todo, goto, micon, open_todo, open_unit, todo_module, toggle_todo
 
 
 def _safe(text: str) -> str:
@@ -109,7 +109,9 @@ def render(cfg: dict) -> None:
     card_plan = {mid: sr.daily_plan(d["cards"], days_until_exam(mid), new_min) for mid, d in modules_data.items()}
     due_cards = {mid: p["reviews"] + p["new"] for mid, p in card_plan.items()}
     c1, c2, c3 = st.container(key="kpis").columns(3)
-    c3.metric("Heute gelernt", timelog.format_minutes(timelog.day_totals(now, now).get(now, 0)))
+    paused = sum(p["minutes"] for p in timelog.pauses(now, now))
+    c3.metric("Heute gelernt", timelog.format_minutes(timelog.day_totals(now, now).get(now, 0)),
+              help=f"Pausen heute: {timelog.format_minutes(paused)}" if paused else None)
     c1.metric("Offene To-dos", len(open_todos),
               help="Überfällig und heute fällig")
     if planner.LEARNING_V2:
@@ -129,6 +131,7 @@ def render(cfg: dict) -> None:
             from views import today_timeline
 
             today_timeline.render(cfg, plan)
+            pause_controls("today")
 
         # --- Termine ---------------------------------------------------------------
         st.subheader(":material/event: Termine heute")

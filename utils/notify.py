@@ -7,6 +7,7 @@ maximal 3 Tage im Voraus). Der Server schickt sie dann zur gewünschten Uhrzeit 
 from __future__ import annotations
 
 import secrets
+import time as _time
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -18,6 +19,8 @@ from utils.storage import load_module, load_settings, save_settings
 
 NTFY_SERVER = "https://ntfy.sh"
 TZ = ZoneInfo("Europe/Berlin")
+RETRY_SECONDS = 600
+_failed: dict[str, tuple[float, str]] = {}  # letzter Fehler: nicht bei jedem Seitenaufbau neu warten
 DEFAULTS = {"enabled": False, "topic": "", "time": "18:00", "scheduled": {}}
 
 
@@ -74,10 +77,14 @@ def ensure_scheduled(cfg: dict, today: date) -> str | None:
         text = reminder_text(cfg, day)
         if not text:
             continue  # (noch) nichts fällig – beim nächsten Öffnen erneut prüfen
+        last = _failed.get(conf["topic"])
+        if last and _time.time() - last[0] < RETRY_SECONDS:
+            return last[1]
         try:
             send(conf["topic"], "Zeit zum Lernen", text, at=when)
         except requests.RequestException as exc:
-            return f"Erinnerungen konnten nicht eingeplant werden: {exc}"
+            _failed[conf["topic"]] = (_time.time(), f"Erinnerungen konnten nicht eingeplant werden: {exc}")
+            return _failed[conf["topic"]][1]
         conf["scheduled"][key] = True
         changed = True
     for key in [k for k in conf["scheduled"] if k < (today - timedelta(days=7)).isoformat()]:

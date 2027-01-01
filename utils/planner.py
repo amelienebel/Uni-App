@@ -164,7 +164,23 @@ def step_due(module_cfg: dict, lecture_date: date, step: str) -> date:
     return start + timedelta(days=int(days[step]))
 
 
+_sheet_memo: dict[tuple, tuple] = {}  # wird je Seitenaufbau hundertfach gebraucht
+
+
 def sheet_lectures(module_cfg: dict, schedule: list[dict], breaks=(), shifted: bool = True) -> dict[int, dict]:
+    """Zuordnung Blatt → Vorlesung (siehe `_sheet_lectures`), zwischengespeichert für dieselben Eingaben."""
+    key = (id(module_cfg), id(schedule), tuple(breaks), shifted, len(schedule), len(module_cfg.get("lectures", [])),
+           len(module_cfg.get("exercises", [])), module_cfg.get("deadlines", {}).get("sheet_lecture_offset", 0))
+    hit = _sheet_memo.get(key)
+    if hit is None:
+        if len(_sheet_memo) >= 40:
+            _sheet_memo.clear()
+        # Eingaben mit ablegen, damit ihre id() nicht für andere Objekte wiederverwendet wird
+        hit = _sheet_memo[key] = (_sheet_lectures(module_cfg, schedule, breaks, shifted), module_cfg, schedule)
+    return dict(hit[0])
+
+
+def _sheet_lectures(module_cfg: dict, schedule: list[dict], breaks=(), shifted: bool = True) -> dict[int, dict]:
     """Übungsblatt (Index in config.json) → Vorlesung, zu der es gehört.
 
     Mit Kapitel: die erste noch freie Vorlesung desselben Kapitels vor der Besprechung (Mathe Blatt n → VL n,
@@ -201,6 +217,7 @@ def lecture_sheet(module_cfg: dict, lec: dict, schedule: list[dict], breaks=()) 
 
 # Umbau 3: Übungsblatt fällig an einem festen Wochentag, gerechnet ab der Woche der zugehörigen Vorlesung
 # (config.json → deadlines.sheet_due / tutorial_due = {"weekday": 0–6, "weeks": 0 = dieselbe Woche, 1 = Folgewoche}).
+# Mathe: {"after_session": 1} = ein Tag nach der Besprechung des Blatts (Besprechung 11.01. → Frist 12.01.).
 def sheet_due_rule(module_cfg: dict, ex: dict) -> dict | None:
     dl = module_cfg.get("deadlines", {})
     tutorial = ex.get("tutorial") or "tutorial_nr" in ex
@@ -213,6 +230,9 @@ def exercise_due(module_cfg: dict, ex: dict, schedule: list[dict], breaks=()) ->
     if fixed and "tutorial_nr" in ex:  # feste Frist für einzelne Tutoriumsblätter (VWL, Teil 2)
         return _d(fixed)
     rule = sheet_due_rule(module_cfg, ex) if LEARNING_V2 else None
+    if rule and rule.get("after_session") is not None:
+        session = exercise_session(module_cfg["id"], ex, schedule, breaks)
+        return session + timedelta(days=int(rule["after_session"]))
     if rule:
         lec = sheet_lectures(module_cfg, schedule, breaks).get(ex.get("index"))
         if lec:

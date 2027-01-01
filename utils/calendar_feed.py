@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import re
+import threading
 import time as _time
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -17,7 +18,12 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Berlin")
 CACHE_SECONDS = 15 * 60
 DEFAULT_PATTERN = "09:00-15:00"
+TIMEOUT = 8
+RETRY_SECONDS = 120    # nach einem Fehler so lange nicht erneut warten (sonst hängt jede Seite am Abruf)
 _cache: dict[str, tuple[float, bytes]] = {}
+_failed: dict[str, tuple[float, Exception]] = {}
+_loading: set[str] = set()
+_parsed: dict[tuple, list[dict]] = {}
 
 
 def normalize_url(url: str) -> str:
@@ -28,17 +34,54 @@ def normalize_url(url: str) -> str:
 
 
 def fetch(url: str) -> bytes:
-    """ICS-Datei laden (mit Zwischenspeicher). Wirft Exception, wenn der Abruf scheitert."""
-    import requests
-
+    """ICS-Datei laden (mit Zwischenspeicher). Ist der Stand älter als 15 Min., kommt sofort der alte Stand und der
+    neue wird im Hintergrund geholt – die Seite wartet nur beim allerersten Abruf. Wirft Exception, wenn es noch keinen
+    Stand gibt und der Abruf scheitert."""
     url = normalize_url(url)
     hit = _cache.get(url)
-    if hit and _time.time() - hit[0] < CACHE_SECONDS:
+    failed = _failed.get(url)
+    blocked = failed is not None and _time.time() - failed[0] < RETRY_SECONDS
+    if hit:
+        if _time.time() - hit[0] >= CACHE_SECONDS and not blocked and url not in _loading:
+            _loading.add(url)
+            threading.Thread(target=_refresh, args=(url,), name="kalender", daemon=True).start()
         return hit[1]
-    resp = requests.get(url, timeout=15)
-    resp.raise_for_status()
+    if blocked:
+        raise failed[1]
+    return _download(url)
+
+
+def _download(url: str) -> bytes:
+    import requests
+
+    try:
+        resp = requests.get(url, timeout=TIMEOUT)
+        resp.raise_for_status()
+    except Exception as exc:
+        _failed[url] = (_time.time(), exc)
+        raise
+    _failed.pop(url, None)
     _cache[url] = (_time.time(), resp.content)
     return resp.content
+
+
+def _refresh(url: str) -> None:
+    try:
+        _download(url)
+    except Exception:  # noqa: BLE001 – alter Stand bleibt, nächster Versuch später
+        pass
+    finally:
+        _loading.discard(url)
+
+
+def _events(ics: bytes, first: date, last: date) -> list[dict]:
+    """`parse` mit Zwischenspeicher (Wiederholungen auszurechnen dauert)."""
+    key = (hash(ics), first, last)
+    if key not in _parsed:
+        if len(_parsed) >= 12:
+            _parsed.clear()
+        _parsed[key] = parse(ics, first, last)
+    return _parsed[key]
 
 
 def _to_local(value, default_day: date) -> datetime:
@@ -90,7 +133,7 @@ def windows(settings: dict, first: date, last: date) -> tuple[dict[date, list[tu
     url = settings.get("calendar_url") or ""
     if url:
         try:
-            for ev in parse(fetch(url), first, last):
+            for ev in _events(fetch(url), first, last):
                 day = ev["start"].date()
                 if day in out and ev["end"] > ev["start"]:
                     out[day].append((ev["start"], min(ev["end"], datetime.combine(day, time(23, 59)))))

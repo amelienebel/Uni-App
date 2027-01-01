@@ -115,6 +115,18 @@ def _chapter_editor(module_id: str, data: dict) -> None:
             st.rerun()
 
 
+VIEWS = ["Nach Thema", "Alle Vorlesungen", "Alle Übungen"]
+
+
+def _view_choice(module_id: str) -> str:
+    """Ansicht des Ablaufs; die Wahl bleibt erhalten, bis die App neu geladen wird (Standard: nach Thema)."""
+    store = f"abl_view_saved_{module_id}"
+    view = st.segmented_control("Ansicht", VIEWS, default=st.session_state.get(store, VIEWS[0]),
+                                key=f"abl_view_{module_id}", label_visibility="collapsed") or VIEWS[0]
+    st.session_state[store] = view
+    return view
+
+
 def render(cfg: dict, module: dict, lecs: list[dict], exs: list[dict]) -> None:
     module_id = module["id"]
     data = load_module(module_id)
@@ -128,6 +140,24 @@ def render(cfg: dict, module: dict, lecs: list[dict], exs: list[dict]) -> None:
         next_id = min(candidates, key=lambda u: u["date"] if u["kind"] == "lecture" else u["session"])["id"]
 
     schedule, breaks = get_schedule(cfg), lecture_breaks(cfg)
+    view = _view_choice(module_id)
+    if view != VIEWS[0]:
+        units_ = sorted(lecs, key=lambda u: u["date"]) if view == VIEWS[1] else sorted(exs, key=lambda u: u["session"])
+        with st.container(border=True, key=f"chap_{module_id}_list"):
+            if not units_:
+                st.caption("Noch nichts eingetragen.")
+            for u in units_:
+                if u["kind"] == "lecture":
+                    st.button(f"{short_label(u)} – {u['topic']}", key=f"list_{module_id}_{u['id']}", type="tertiary",
+                              icon=":material/co_present:", on_click=open_unit, args=(module_id, u["id"]))
+                else:
+                    done = bool(state.get(u["plan_key"]))
+                    st.button(f"{u['title']} · {'gelöst' if done else 'lösen bis '}"
+                              + ("" if done else _due(planner.exercise_due(module, u, schedule, breaks))),
+                              key=f"list_{module_id}_{u['id']}", type="tertiary", on_click=open_unit,
+                              icon=":material/check_circle:" if done else ":material/edit_note:",
+                              args=(module_id, u["id"]))
+        return
     groups = [(ch["id"], chapter_label(data, ch["id"])) for ch in data["chapters"]] + [(None, "Weitere Termine")]
     for gi, (chapter_id, label) in enumerate(groups):
         ch_lecs = [lec for lec in lecs if lec.get("chapter_id") == chapter_id]

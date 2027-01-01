@@ -11,7 +11,7 @@ import streamlit as st
 from utils import planner, timelog
 from utils.config import WEEKDAYS, get_module
 from utils.storage import semester_dates
-from views.common import GROUPS, group_of
+from views.common import GROUPS, group_of, pause_controls
 
 PERIODS = ["Diese Woche", "Letzte Woche", "Letzte 30 Tage", "Semester"]
 OTHER = "Sonstiges"
@@ -184,6 +184,7 @@ def render(cfg: dict) -> None:
     with st.container(horizontal=True, gap="small"):
         _free_timer(cfg)
         _manual(cfg)
+    pause_controls("time")
 
     period = st.segmented_control("Zeitraum", PERIODS, default=PERIODS[0], key="tmr_period",
                                   label_visibility="collapsed") or PERIODS[0]
@@ -197,8 +198,22 @@ def render(cfg: dict) -> None:
         c1.metric("Gesamt", timelog.format_minutes(total))
         c2.metric("Ø pro Lerntag", timelog.format_minutes(round(total / days)) if days else "–")
         c3.metric("Längste Einheit", timelog.format_minutes(longest) if longest else "–")
-    if not rows:
+    if rows:
+        _charts(cfg, rows, first, last)
+        _entry_list(cfg, rows)
+    else:
         st.caption("Noch keine Lernzeit in diesem Zeitraum.")
+    _pause_list(timelog.pauses(first, last))
+
+
+def _pause_list(rests: list[dict]) -> None:
+    if not rests:
         return
-    _charts(cfg, rows, first, last)
-    _entry_list(cfg, rows)
+    with st.expander(f"Pausen · {timelog.format_minutes(sum(p['minutes'] for p in rests))}", icon=":material/coffee:"):
+        for p in rests:
+            start = datetime.fromisoformat(p["start"])
+            c1, c2 = st.columns([7, 1], vertical_alignment="center")
+            c1.markdown(f"{WEEKDAYS[start.weekday()][:2]} {start:%d.%m.} · {start:%H:%M} Uhr · "
+                        f"{timelog.format_minutes(p['minutes'])}")
+            c2.button("", key=f"pause_del_{p['id']}", icon=":material/delete:", type="tertiary", help="Löschen",
+                      on_click=timelog.delete_pause, args=(p["id"],))

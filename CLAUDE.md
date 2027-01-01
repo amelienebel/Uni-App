@@ -237,7 +237,7 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   solange der Upload offen ist. Keine To-dos mehr für Upload, Check 1/2, Wochentraining (`False` = altes System, Tests
   mit monkeypatch). Übungsblatt-Fristen ab der Woche der zugehörigen Vorlesung (`config.json` → `deadlines.sheet_due`
   `{weekday, weeks}`, VWL `tutorial_due`; `planner.sheet_due_rule`): Mathe Di Folgewoche, ExRW Do, I&F Mi Folgewoche,
-  VWL Übung Sa, VWL Tutorium Mo Folgewoche, Statistik Di nach der Do-Vorlesung. Blätter ohne Vorlesung: alte Frist.
+  VWL Übung Sa, VWL Tutorium Mo Folgewoche, Statistik Di nach der Do-Vorlesung. (Mathe seit 01.01.2027 anders, siehe unten.) Blätter ohne Vorlesung: alte Frist.
 - **E4 (fertig):** Seite „Quiz“ (`PAGES["quiz"]`, `training_center._render_quiz`) ersetzt Checks und Wochentraining;
   Seite Checks nicht mehr in der Navigation (Code/Daten bleiben, Key `cards` bleibt), Reiter „Checks“ der Vorlesung
   ausgeblendet. Quiz = Session `kind: "training"`, Label „Quiz n Modul“, 5/10/15 Fragen, Auswahl
@@ -440,6 +440,21 @@ Karteikarten-/Quiz-System mit allen Lernständen wieder her (Code bleibt; Tests 
   Priorität, bisher/richtig) auf „Korrigieren“ klickt (`fix`, Backup, `data["task_names_ok"]`). Nie ohne Klick ändern.
 - CSV-Vorschau: gespeicherte Aufgaben, die nicht in der Datei stehen, werden gezeigt und nur nach Auswahl gelöscht
   (`csv_import.remove_tasks`, Backup). Tests: `tests/test_sheet_numbers.py`. Backups der Nutzerin nie ins Repo.
+
+## Pausen, Stabilität, anklickbarer Plan (fertig, 01.01.2027)
+- **Mathe-Blätter** sind am Tag nach der Besprechung fällig (`deadlines.sheet_due: {"after_session": 1}`): Blatt 11 → 12.01.,
+  Blatt 12 → 19.01. Blatt 13 gibt es nicht (`removed`), stattdessen Termin „Mathe Fragestunde“ 25.01. 14–16 Uhr.
+- **Pausen** (`timelog.start_pause/end_pause/add_pause`, data/timelog.json → `pause`, `pauses`): `common.pause_controls`
+  auf Heute, Lernzeit und (wenn Timer/Pause läuft) in der Seitenleiste; stoppt den Timer, „Weiter“ nimmt ihn wieder auf.
+  Zählt nie als Lernzeit. `timelog.break_state` (rein) liefert dem Tagesplan Lernzeit seit der letzten Pause, heute
+  insgesamt und Zahl der Pausen (ab 25 Min., auch aus kurzen zusammen, oder Lücke ohne Timer ab 30 Min.).
+- **Anklicken:** Zeitleiste auf Heute und Kalender der Woche (`common.plan_action`); Übungsseite mit „Alle Minithemen“ zum
+  Kopieren; Ablauf mit Umschalter „Nach Thema“ (Standard) / „Alle Vorlesungen“ / „Alle Übungen“.
+- **Stabilität:** Moduldaten, Einstellungen und Extras liegen nur EINMAL im Speicher des Servers (`storage._SHARED`, alle
+  Sitzungen teilen dasselbe Objekt; Datei von außen geändert → neu gelesen). Vorher hielt jedes Neuladen eine eigene
+  Kopie 8 Std. lang fest (gemessen ~37 MB, jetzt ~2,5 MB). Nie wieder pro Sitzung kopieren. Kalender-Abruf: alter
+  Stand sofort, neuer im Hintergrund, nach Fehler 2 Min. Ruhe. „Verschieben“-Popover bauen ihren Inhalt erst beim
+  Öffnen (`on_change="rerun"`, `pop.open`, mit `key`). Nichts Langsames (Netz, viele Auswahlfelder) in den Seitenaufbau.
 
 ## Regeln für KI-Inhalte
 - Karteikarten nur aus Folien/Skript + Nachbereitung; Altklausuren und Übungsblätter des Moduls fließen immer als

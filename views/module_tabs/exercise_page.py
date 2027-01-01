@@ -306,6 +306,10 @@ def render(cfg: dict, module_id: str, ex: dict, lecs: list[dict], exs: list[dict
             uploader(cfg, module_id, ex, doc_type, "Hochladen (PDF oder Foto)", key=f"{ex['id']}_{doc_type}",
                      allow_images=True)
 
+    text = mtlabel.copy_text(data)
+    if text:
+        with st.expander("Alle Minithemen", icon=":material/content_copy:"):
+            st.code(text, language=None, wrap_lines=True, height=400)
     _feedback(module_id, ex)
     _sheet_topics(cfg, module_id, ex, lecs)
     _second_round(cfg, module_id, ex)

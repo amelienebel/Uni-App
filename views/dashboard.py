@@ -50,9 +50,7 @@ def _placement(todo: dict, monday: date) -> tuple[date, int | None]:
             pass
     sunday = monday + timedelta(days=6)
     if sunday >= today():  # Tagesplan: geplanter Tag, wenn er in diese Woche fällt
-        from utils.config import load_config
-
-        planned = dayplan.plan(load_config())["day_of"].get(todo["key"])
+        planned = dayplan.current()["day_of"].get(todo["key"])
         if planned and monday <= planned <= sunday:
             return planned, None
     if todo.get("carried"):
@@ -101,7 +99,11 @@ def _short_label(t: dict) -> str:
 
 
 def _move_popover(t: dict, monday: date, place: str) -> None:
-    with st.popover("", icon=":material/swap_horiz:", help="Verschieben", type="tertiary"):
+    pop = st.popover("", icon=":material/swap_horiz:", help="Verschieben", type="tertiary",
+                     key=f"mvpop_{place}_{t['key']}", on_change="rerun")
+    if not pop.open:  # Auswahl erst beim Öffnen aufbauen (macht die Seite deutlich schneller)
+        return
+    with pop:
         st.markdown(f"**{t['title']}**")
         days = [monday + timedelta(days=i) for i in range(7)]
         current_day, current_slot = _placement(t, monday)

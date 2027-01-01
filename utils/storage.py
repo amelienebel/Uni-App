@@ -18,6 +18,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
 import uuid
 from datetime import date, datetime
 from pathlib import Path
@@ -90,11 +92,19 @@ WRITES = [0]  # Zähler aller Speichervorgänge (Tagesplan rechnet nach jeder Ä
 def _write_json(path: Path, data) -> None:
     """Atomares Schreiben: erst in eine temporäre Datei, dann ersetzen."""
     WRITES[0] += 1
+    for attempt in range(3):
+        try:
+            text = json.dumps(data, ensure_ascii=False, indent=2, default=str)
+            break
+        except RuntimeError:  # ein anderer Tab ändert dieselben Daten gerade → gleich noch einmal
+            if attempt == 2:
+                raise
+            time.sleep(0.05)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2, default=str)
+            f.write(text)
         os.replace(tmp, path)
         cloud_sync.notify_changed(path)
     except BaseException:
@@ -103,12 +113,51 @@ def _write_json(path: Path, data) -> None:
         raise
 
 
+# Gemeinsamer Arbeitsspeicher aller Sitzungen (Tabs, Geräte, neu geladene Seiten): Moduldaten, Einstellungen und
+# weitere Bereiche liegen nur einmal im Speicher statt einmal je Sitzung – sonst läuft der Server nach vielen
+# Neuladungen voll. Außerdem sieht jedes Gerät sofort den neuesten Stand. Ändert sich die Datei von außen
+# (Backup eingespielt), wird neu gelesen.
+_SHARED: dict[str, tuple[object, int]] = {}  # Pfad → (Objekt, Änderungszeit der Datei)
+_SHARED_LOCK = threading.RLock()
+
+
+def _shared_get(path: Path, key: str):
+    """Aktuelles gemeinsames Objekt (auch im Sitzungsspeicher unter `key` abgelegt) oder None."""
+    with _SHARED_LOCK:
+        entry = _SHARED.get(str(path))
+        if entry is None or entry[1] != _mtime(path):
+            return None
+    if st.session_state.get(key) is not entry[0]:
+        st.session_state[key] = entry[0]
+    return entry[0]
+
+
+def _shared_put(path: Path, obj) -> None:
+    mtime = _mtime(path)
+    if mtime is not None:
+        _SHARED[str(path)] = (obj, mtime)
+
+
+def _save_shared(path: Path, obj) -> None:
+    with _SHARED_LOCK:
+        _write_json(path, obj)
+        _shared_put(path, obj)
+
+
 # ---------------------------------------------------------------------------
 # Einstellungen
 # ---------------------------------------------------------------------------
 
 def load_settings() -> dict:
-    if "_settings" not in st.session_state:
+    with _SHARED_LOCK:
+        return _load_settings()
+
+
+def _load_settings() -> dict:
+    shared = _shared_get(SETTINGS_PATH, "_settings")
+    if shared is not None:
+        return shared
+    if "_settings" not in st.session_state or SETTINGS_PATH.exists():
         ensure_dirs()
         data = _read_json(SETTINGS_PATH, DEFAULT_SETTINGS)
         for key, value in DEFAULT_SETTINGS.items():
@@ -118,11 +167,12 @@ def load_settings() -> dict:
                 for sub_key, sub_value in value.items():
                     data[key].setdefault(sub_key, sub_value)
         st.session_state["_settings"] = data
+        _shared_put(SETTINGS_PATH, data)
     return st.session_state["_settings"]
 
 
 def save_settings() -> None:
-    _write_json(SETTINGS_PATH, load_settings())
+    _save_shared(SETTINGS_PATH, load_settings())
 
 
 def planning_end(cfg: dict | None = None) -> date:
@@ -384,8 +434,16 @@ def _freeze_mt_numbers(module_id: str, data: dict) -> bool:
 
 
 def load_module(module_id: str) -> dict:
-    key = f"_module_{module_id}"
-    if key not in st.session_state:
+    with _SHARED_LOCK:
+        return _load_module(module_id)
+
+
+def _load_module(module_id: str) -> dict:
+    key, path = f"_module_{module_id}", MODULE_DIR / f"{module_id}.json"
+    shared = _shared_get(path, key)
+    if shared is not None:
+        return shared
+    if key not in st.session_state or path.exists():
         ensure_dirs()
         module_cfg = get_module(load_config(), module_id)
         default = _default_module_data(module_cfg)
@@ -414,6 +472,7 @@ def load_module(module_id: str) -> dict:
             for status_key in CHAPTER_STATUS_FIELDS:
                 ch["status"].setdefault(status_key, False)
         st.session_state[key] = data
+        _shared_put(path, data)
         if migrated or not (MODULE_DIR / f"{module_id}.json").exists():
             save_module(module_id)
     return st.session_state[key]
@@ -422,11 +481,12 @@ def load_module(module_id: str) -> dict:
 def save_module(module_id: str) -> None:
     data = st.session_state.get(f"_module_{module_id}")
     if data is not None:
-        _write_json(MODULE_DIR / f"{module_id}.json", data)
+        _save_shared(MODULE_DIR / f"{module_id}.json", data)
 
 
 def reload_all() -> None:
     """Verwirft den Laufzeit-Cache (z. B. nach dem Wiederherstellen eines Backups)."""
+    _SHARED.clear()
     for key in list(st.session_state.keys()):
         if key.startswith(("_module_", "_extra_")) or key in ("_settings", "_todos"):
             del st.session_state[key]
@@ -725,14 +785,19 @@ def merge_todos(old: dict) -> dict:
 
 def load_extra(name: str) -> dict:
     """Lädt data/<name>.json (z. B. podcasts, exam_plan) und hält es im Sitzungsspeicher."""
-    key = f"_extra_{name}"
-    if key not in st.session_state:
-        st.session_state[key] = _read_json(DATA_DIR / f"{name}.json", {})
-    return st.session_state[key]
+    key, path = f"_extra_{name}", DATA_DIR / f"{name}.json"
+    with _SHARED_LOCK:
+        shared = _shared_get(path, key)
+        if shared is not None:
+            return shared
+        if key not in st.session_state or path.exists():
+            st.session_state[key] = _read_json(path, {})
+            _shared_put(path, st.session_state[key])
+        return st.session_state[key]
 
 
 def save_extra(name: str) -> None:
-    _write_json(DATA_DIR / f"{name}.json", load_extra(name))
+    _save_shared(DATA_DIR / f"{name}.json", load_extra(name))
 
 
 def update_document(module_id: str, doc_id: str, new_module_id: str, doc_type: str, unit: str | None,

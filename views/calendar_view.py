@@ -8,7 +8,7 @@ import streamlit as st
 
 from utils import dayplan, scheduler, timelog
 from utils.config import WEEKDAYS_SHORT, get_module
-from views.common import is_mobile, kind_badge, open_todo
+from views.common import is_mobile, kind_badge, md_escape, plan_action
 
 TYPE_ICON = {"lecture": "school", "event": "event", "exam": "history_edu", "quiz": "quiz", "block": "schedule",
              "pause": "coffee"}
@@ -29,7 +29,12 @@ def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
         title = e["title"] + (f" ({e['part']})" if e.get("part") else "")
         head = f":material/{TYPE_ICON[e['type']]}: **{times}**"
         st.markdown(head)
-        st.markdown(f"{'**' + short + '** · ' if short else ''}{title}")
+        text = f"{'**' + short + '** · ' if short else ''}{md_escape(title)}"
+        action = plan_action(e)
+        if action:  # Antippen öffnet Vorlesung, Übungsblatt, Quiz …
+            st.button(text, key=f"calopen_{wkey}", type="tertiary", on_click=action[0], args=action[1])
+        else:
+            st.markdown(text)
         if e.get("todo") and e["todo"].get("due"):
             due = f"fällig {e['todo']['due']:%d.%m.}"
             st.markdown(f"<span class='small-muted'>{due}</span>",
@@ -38,16 +43,17 @@ def _entry(cfg: dict, e: dict, days: list[date], wkey: str) -> None:
         if not t:
             return
         st.markdown(kind_badge(t.get("label") or t["kind"]))
-        c1, c2, c3 = st.columns(3)
-        c1.button("", key=f"calopen_{wkey}", icon=":material/open_in_new:", help="Öffnen", on_click=open_todo,
-                  args=(t,))
-        with c2.popover("", icon=":material/edit_calendar:", help="Verschieben"):
-            st.selectbox("Tag", days, key=f"{wkey}_d", index=days.index(e["start"].date()),
-                         format_func=lambda d: f"{WEEKDAYS_SHORT[d.weekday()]} {d:%d.%m.}")
-            st.time_input("Beginn", e["start"].time(), key=f"{wkey}_t", step=900)
-            st.button("Verschieben", key=f"{wkey}_go", type="primary", on_click=_move, args=(t["key"], wkey))
+        c1, c2 = st.columns(2)
+        pop = c1.popover("", icon=":material/edit_calendar:", help="Verschieben", key=f"calpop_{wkey}",
+                         on_change="rerun")
+        if pop.open:  # Auswahl erst beim Öffnen aufbauen (schnellere Seite)
+            with pop:
+                st.selectbox("Tag", days, key=f"{wkey}_d", index=days.index(e["start"].date()),
+                             format_func=lambda d: f"{WEEKDAYS_SHORT[d.weekday()]} {d:%d.%m.}")
+                st.time_input("Beginn", e["start"].time(), key=f"{wkey}_t", step=900)
+                st.button("Verschieben", key=f"{wkey}_go", type="primary", on_click=_move, args=(t["key"], wkey))
         if e.get("pinned"):
-            c3.button("", key=f"calauto_{wkey}", icon=":material/auto_mode:", help="Wieder automatisch planen",
+            c2.button("", key=f"calauto_{wkey}", icon=":material/auto_mode:", help="Wieder automatisch planen",
                       on_click=scheduler.unpin, args=(t["key"],))
 
 
@@ -73,6 +79,11 @@ def render(cfg: dict, monday: date, todos: list[dict] | None = None, now: date |
                       for m in cfg["modules"])
     st.markdown("<style>.st-key-calgrid p, .st-key-calgrid span {font-size: 0.8rem; line-height: 1.3;} "
                 "[class*='st-key-calblk_'] {padding: 6px 8px; gap: 4px;} "
+                "[class*='st-key-calopen_'] button {padding: 0; min-height: 0; text-align: left; "
+                "justify-content: flex-start;} "
+                "[class*='st-key-calopen_'] button div {justify-content: flex-start; text-align: left;} "
+                "[class*='st-key-calopen_'] button p {white-space: normal; text-decoration: underline; "
+                "text-decoration-color: rgba(128,128,128,0.5); text-underline-offset: 3px;} "
                 "[class*='st-key-calblk_pause_'] {opacity: 0.55; background: rgba(128,128,128,0.12);} "
                 f"{colors}</style>", unsafe_allow_html=True)
     grid = st.container(key="calgrid")

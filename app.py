@@ -18,7 +18,7 @@ from utils.config import WEEKDAYS, get_module, get_secret, load_config, module_i
 from views import (bulk_upload, cards_center, check_center, dashboard, exam_plan_view, module_view,  # noqa: E402
                    notes_view, quiz_center, session_ui, settings_view, time_view, today_view, training_center)
 from utils import mastery, migration, planner  # noqa: E402
-from views.common import NAV_PAGES, PAGES, back_button, goto, micon, open_unit, track_history  # noqa: E402
+from views.common import NAV_PAGES, PAGES, back_button, goto, micon, open_unit, pause_controls, track_history  # noqa: E402
 from utils import timelog, upload_debug  # noqa: E402
 from datetime import datetime  # noqa: E402
 
@@ -302,6 +302,9 @@ st.markdown("""
   [class*="st-key-prioset_3_"] button[kind="primary"] { background: #5B7FCC; border-color: #5B7FCC; }
   .st-key-tmr_side { background: rgba(46, 157, 91, 0.1); border-radius: 0.6rem; padding: 0.3rem 0.6rem; }
   .st-key-tmr_side p { margin: 0; font-size: 0.9rem; }
+  /* Ablauf: Listen „Alle Vorlesungen“ / „Alle Übungen“ kompakt */
+  [class*="st-key-chap_"][class*="_list"] { gap: 0.15rem !important; }
+  [class*="st-key-list_"] button { text-align: left; justify-content: flex-start; }
   /* Antwortmöglichkeiten nach dem Auswerten: je ein Block mit farbigem Rand */
   [class*="st-key-opt_"] { border-left: 4px solid; border-radius: 0.5rem; padding: 0.5rem 0.85rem;
     margin-bottom: 0.15rem; gap: 0.15rem; }
@@ -446,6 +449,8 @@ def sidebar() -> None:
             st.markdown(f":material/timer: {f'**{mod}** · ' if mod else ''}{running.get('title') or running.get('kind')}"
                         f" · seit {started:%H:%M}")
             st.button("", key="tmr_on_side", icon=":material/stop:", help="Timer stoppen", on_click=timelog.stop)
+    if running or timelog.pause():
+        pause_controls("side", add=False)
 
     # Module direkt als Unterpunkte (ohne Aufklappen)
     st.markdown("<div class='small-muted' style='margin:0.4rem 0 0.2rem 0'>Module</div>", unsafe_allow_html=True)

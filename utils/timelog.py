@@ -1,7 +1,11 @@
 """Lernzeit: Timer je Aufgabe (Start/Stopp) und Statistiken. Daten in data/timelog.json:
 
     {"running": {"key", "module_id", "kind", "title", "start"} | None,
-     "entries": [{"id", "key", "module_id", "kind", "title", "start", "end", "minutes"}]}
+     "entries": [{"id", "key", "module_id", "kind", "title", "start", "end", "minutes"}],
+     "pause": {"start", "resume": unterbrochene Aufgabe | None} | None,
+     "pauses": [{"id", "start", "end", "minutes"}]}
+
+Pausen zählen nie als Lernzeit; der Tagesplan (`break_state`) weiß dadurch, wann die nächste Pause fällig ist.
 
 Es läuft immer höchstens ein Timer; ein neuer Start beendet den laufenden. Zeiten in deutscher Ortszeit.
 """
@@ -26,6 +30,8 @@ def _log() -> dict:
     log = load_extra(NAME)
     log.setdefault("running", None)
     log.setdefault("entries", [])
+    log.setdefault("pause", None)
+    log.setdefault("pauses", [])
     return log
 
 
@@ -47,6 +53,7 @@ def start(key: str, module_id: str | None, kind: str, title: str) -> None:
     log = _log()
     if log["running"]:
         _close(log)
+    _close_pause(log)
     log["running"] = {"key": key, "module_id": module_id, "kind": kind, "title": title,
                       "start": now().isoformat()}
     save_extra(NAME)
@@ -71,6 +78,113 @@ def stop() -> dict | None:
     entry = _close(log)
     save_extra(NAME)
     return entry
+
+
+# --- Pausen ------------------------------------------------------------------------------------
+
+PAUSE_COUNTS = 25      # so lang muss eine Pause sein, damit die nächste erst wieder nach 3 Std. fällig ist
+SECOND_PAUSE_AT = 300  # eine Pause nach so viel Lernzeit gilt schon als die zweite (fällig nach 6 Std.)
+
+
+def pause() -> dict | None:
+    return _log().get("pause")
+
+
+def start_pause() -> None:
+    """Pause beginnen: Der laufende Timer stoppt und wird für „Weiter“ gemerkt."""
+    log = _log()
+    if log["pause"]:
+        return
+    resume = {k: v for k, v in log["running"].items() if k != "start"} if log["running"] else None
+    _close(log)
+    log["pause"] = {"start": now().isoformat(), "resume": resume}
+    save_extra(NAME)
+
+
+def _close_pause(log: dict) -> None:
+    p = log.get("pause")
+    if not p:
+        return
+    end = now()
+    minutes = elapsed_minutes(p["start"], end)
+    log["pause"] = None
+    if minutes >= 1:
+        log["pauses"].append({"id": new_id(), "start": p["start"], "end": end.isoformat(), "minutes": minutes})
+
+
+def end_pause(resume: bool = False) -> None:
+    """Pause beenden; mit `resume` läuft der Timer der unterbrochenen Aufgabe weiter."""
+    log = _log()
+    task = (log.get("pause") or {}).get("resume")
+    _close_pause(log)
+    save_extra(NAME)
+    if resume and task:
+        start(task["key"], task.get("module_id"), task.get("kind"), task.get("title"))
+
+
+def add_pause(day: date, start_time, minutes: int) -> None:
+    begin = datetime.combine(day, start_time)
+    _log()["pauses"].append({"id": new_id(), "start": begin.isoformat(), "minutes": int(minutes),
+                             "end": (begin + timedelta(minutes=int(minutes))).isoformat()})
+    save_extra(NAME)
+
+
+def delete_pause(pause_id: str) -> None:
+    log = _log()
+    log["pauses"] = [p for p in log["pauses"] if p["id"] != pause_id]
+    save_extra(NAME)
+
+
+def pauses(first: date | None = None, last: date | None = None) -> list[dict]:
+    """Abgeschlossene Pausen, neueste zuerst."""
+    out = [{**p, "date": datetime.fromisoformat(p["start"]).date()} for p in _log()["pauses"]]
+    return sorted([p for p in out if (first is None or p["date"] >= first) and (last is None or p["date"] <= last)],
+                  key=lambda p: p["start"], reverse=True)
+
+
+def break_state(learned: list[tuple[datetime, datetime]], rests: list[tuple[datetime, datetime]],
+                at: datetime, gap: int = 30) -> dict:
+    """Stand der Pausenregel um `at`: {"run": Lernminuten seit der letzten Pause, "total": heute gelernt,
+    "pauses": Zahl der Pausen}. Eine Pause zählt ab 25 Min. (auch aus mehreren kurzen zusammen), ebenso eine Lücke ohne
+    Timer ab `gap` Minuten. Rein, ohne Daten laden."""
+    run = total = count = short = 0
+    last: datetime | None = None
+
+    def rested() -> None:
+        nonlocal run, count, short
+        if run:  # Pause vor dem ersten Lernen zählt nicht
+            count = 2 if total >= SECOND_PAUSE_AT else count + 1
+        run = short = 0
+
+    spans = [(a, b, False) for a, b in learned] + [(a, b, True) for a, b in rests] + [(at, at, False)]
+    for a, b, is_rest in sorted(spans, key=lambda s: (s[0], s[1])):
+        if last is not None and (a - last).total_seconds() >= gap * 60:
+            rested()
+        minutes = max(0, round((b - a).total_seconds() / 60))
+        if is_rest:
+            short += minutes
+            if short >= PAUSE_COUNTS:
+                rested()
+        else:
+            run += minutes
+            total += minutes
+        last = b if last is None else max(last, b)
+    return {"run": run, "total": total, "pauses": count}
+
+
+def today_state(at: datetime) -> dict:
+    """`break_state` aus den heutigen Einträgen, Pausen und dem, was gerade läuft."""
+    def span(item: dict, end: datetime | None = None) -> tuple[datetime, datetime]:
+        begin = datetime.fromisoformat(item["start"])
+        return begin, end or begin + timedelta(minutes=int(item["minutes"]))
+
+    day = at.date()
+    learned = [span(e) for e in entries(day, day)]
+    rests = [span(p) for p in pauses(day, day)]
+    for item, target in ((running(), learned), (pause(), rests)):
+        if item and item["start"][:10] == day.isoformat() and datetime.fromisoformat(item["start"]) < at:
+            target.append(span(item, at))
+    return break_state(learned, rests, at)
 
 
 def toggle(key: str, module_id: str | None, kind: str, title: str) -> None:

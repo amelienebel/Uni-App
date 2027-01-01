@@ -63,7 +63,7 @@
         "date": "2027-01-25",
         "start": "14:00",
         "end": "16:00",
-        "title": "Mathe Übung",
+        "title": "Mathe Fragestunde",
         "module_id": "mathe"
       },
       {
@@ -336,7 +336,8 @@
           "week_of": "2027-01-18",
           "chapter_id": null,
           "due": "2027-01-25",
-          "title": "Übungsblatt 13 – ab 25.01. keine Tutorien mehr – Fragen in einem früheren Tutorium klären"
+          "title": "Fragestunde 25.01. (kein Übungsblatt)",
+          "removed": true
         }
       ],
       "tasks": [],
@@ -349,8 +350,7 @@
         "exercise_weekday": 5,
         "exercise_shift_days": -7,
         "sheet_due": {
-          "weekday": 1,
-          "weeks": 1
+          "after_session": 1
         }
       },
       "symbol": "calculate",
